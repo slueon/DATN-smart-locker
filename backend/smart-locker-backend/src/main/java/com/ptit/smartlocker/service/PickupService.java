@@ -122,7 +122,7 @@ public class PickupService {
         }
 
         // 1. Kiểm tra khóa chống tấn công Brute-force cấp trạm tủ
-        LockerFailureTracker tracker = lockerFailureMap.get(lockerId);
+        LockerFailureTracker tracker = lockerFailureMap.get(lockerKey(lockerId));
         if (tracker != null && tracker.lockoutUntil != null && LocalDateTime.now().isBefore(tracker.lockoutUntil)) {
             long remainingSecs = Duration.between(LocalDateTime.now(), tracker.lockoutUntil).getSeconds();
             throw new BusinessException("Trạm tủ đang tạm khóa thao tác nhận đồ do phát hiện nhập sai quá nhiều lần. Vui lòng thử lại sau " 
@@ -263,7 +263,11 @@ public class PickupService {
         credential.setUsedAt(LocalDateTime.now());
         credentialRepository.save(credential);
 
-        clearLockerFailure(lockerId);
+        // T11 (review 2026-11) — chỉ xoá bộ đếm khi MỞ PHIÊN MỚI. Mở lại đơn đang PICKUP_OPENED của
+        // chính mình không được xoá: kẻ dò mã có một đơn như vậy là reset được bộ đếm giữa các đợt thử.
+        if (!dangMoNhan) {
+            clearLockerFailure(lockerId);
+        }
 
         // `dangMoNhan` = đang mở lại bằng chính mã cũ ⇒ giữ nguyên phiên, chỉ gia hạn `usedAt`.
         if (!dangMoNhan) {
@@ -553,8 +557,26 @@ public class PickupService {
         return otpHan != null && !now.isAfter(otpHan);
     }
 
-    private void recordLockerFailure(String lockerId) {
-        if (lockerId == null || lockerId.isBlank()) return;
+    /**
+     * T11 (review 2026-11) — khoá bộ đếm theo dạng CHUẨN của lockerId. Truy vấn tra mã so khớp không
+     * phân biệt hoa/thường (collation MySQL {@code _ci}), nên dùng chuỗi thô làm khoá là cho kẻ dò mã
+     * hàng trăm bộ đếm riêng chỉ bằng cách đổi hoa/thường.
+     */
+    private static String lockerKey(String lockerId) {
+        return lockerId == null ? null : lockerId.trim().toUpperCase(java.util.Locale.ROOT);
+    }
+
+    /** T11 — trần số trạm theo dõi; quá trần thì dọn các trạm không còn bị khoá (khoá do client tự chọn). */
+    private static final int MAX_TRACKED_LOCKERS = 1000;
+
+    private void recordLockerFailure(String rawLockerId) {
+        if (rawLockerId == null || rawLockerId.isBlank()) return;
+        String lockerId = lockerKey(rawLockerId);
+        if (lockerFailureMap.size() >= MAX_TRACKED_LOCKERS) {
+            LocalDateTime now = LocalDateTime.now();
+            lockerFailureMap.entrySet().removeIf(e -> e.getValue().lockoutUntil == null
+                    || !now.isBefore(e.getValue().lockoutUntil));
+        }
         lockerFailureMap.compute(lockerId, (id, tracker) -> {
             // GĐ75 (#16) — đợt khoá trước đã hết hạn ⇒ đếm lại từ 0. Trước đây `failures` vẫn ≥ 5
             // nên chỉ 1 lần sai sau khi hết khoá là trạm bị khoá tiếp 2 phút.
@@ -574,6 +596,6 @@ public class PickupService {
 
     private void clearLockerFailure(String lockerId) {
         if (lockerId == null) return;
-        lockerFailureMap.remove(lockerId);
+        lockerFailureMap.remove(lockerKey(lockerId));
     }
 }

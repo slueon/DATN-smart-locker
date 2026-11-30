@@ -85,9 +85,14 @@ public class LockerService {
         }
 
         // Kiểm tra an toàn: Nếu ngăn tủ nào đang ghi RESERVED nhưng không có đơn PENDING hợp lệ nào giữ chỗ, giải phóng về EMPTY
+        // T8 (review 2026-11) — đơn PENDING_OPENED (shipper đang mở cửa nạp) cũng giữ ngăn RESERVED;
+        // bản cũ chỉ xét PENDING nên mỗi lần web poll danh sách ngăn là nhả ngăn đang nạp.
+        List<Order> openingOrders = orderRepository.findByLockerAndStatusFetchAll(lockerId, "PENDING_OPENED");
         List<Compartment> reservedComps = compartmentRepository.findByLocker_LockerIdAndStatus(lockerId, "RESERVED");
         for (Compartment comp : reservedComps) {
-            boolean hasActiveReservation = pendingOrders.stream().anyMatch(o ->
+            boolean dangNap = openingOrders.stream().anyMatch(o ->
+                    o.getCompartment() != null && o.getCompartment().getCompartmentId().equals(comp.getCompartmentId()));
+            boolean hasActiveReservation = dangNap || pendingOrders.stream().anyMatch(o ->
                     o.getCompartment() != null && o.getCompartment().getCompartmentId().equals(comp.getCompartmentId())
                             && o.getExpectedDate() != null && !o.getExpectedDate().isBefore(today)
             );
@@ -116,7 +121,9 @@ public class LockerService {
             return List.of();
         }
         List<String> ids = new ArrayList<>();
-        for (String status : new String[]{"DEPOSITED", "OVERDUE", "PENDING"}) {
+        // T8 (review 2026-11) — dùng định nghĩa chung; bản cũ sót PICKUP_OPENED/PENDING_OPENED nên mở
+        // khẩn cấp lúc khách đang lấy / shipper đang nạp làm ngăn về EMPTY.
+        for (String status : Order.HOLDING_COMPARTMENT_STATUSES) {
             orderRepository.findByLockerAndStatusFetchAll(lockerId, status).stream()
                     .filter(o -> o.getCompartment() != null
                             && comp.getCompartmentId().equals(o.getCompartment().getCompartmentId()))

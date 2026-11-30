@@ -768,6 +768,10 @@ export default function CustomerPickupTab({ currentUser, lockerFilterId = null }
           .reverse()
           .find((e) => e.type === 'PICKUP_SUCCESS'
             && (!e.lockerId || e.lockerId === lockerId)
+            // T13 (review 2026-11) — chỉ đơn của CHÍNH khách (như nhánh PICKUP_LEFT_BEHIND). Bộ đệm
+            // gắn theo TỦ: thiếu điều kiện này thì khách B lấy hàng là màn của khách A cùng tủ hiện
+            // popup "lấy hàng thành công" với mã đơn của B và bỏ chọn đơn của A. Backend cũng đã lọc.
+            && e.orderId && orders.some((o) => o.orderId === e.orderId)
             && !processedKioskSeqRef.current.has(e.seq));
 
         if (pickDone) {

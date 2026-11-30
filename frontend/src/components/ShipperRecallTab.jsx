@@ -171,9 +171,11 @@ export default function ShipperRecallTab({ currentUser, onNavigateToDeposit }) {
       setOrders(overdue);
 
       if (overdue.length > 0) {
-        if (!selectedRecallOrderId || !overdue.some((o) => o.orderId === selectedRecallOrderId)) {
-          setSelectedRecallOrderId(overdue[0].orderId);
-        }
+        // T13 (review 2026-11) — functional updater: interval 30 giây và các listener giữ bản
+        // `loadOrders` của lần render đầu, nơi `selectedRecallOrderId` còn null ⇒ cứ 30 giây lại
+        // chọn về đơn đầu danh sách, reset phase về IDLE ngay lúc cửa ngăn đang mở.
+        setSelectedRecallOrderId((cur) => (cur && overdue.some((o) => o.orderId === cur)
+          ? cur : overdue[0].orderId));
       } else {
         setSelectedRecallOrderId(null);
       }
@@ -547,7 +549,9 @@ export default function ShipperRecallTab({ currentUser, onNavigateToDeposit }) {
           e?.response?.data?.message
             || 'Không thu hồi được qua máy chủ. Kiện hàng VẪN trong tủ — vui lòng thử lại.'
         );
-        setRecallPhase('PENDING');
+        // T13 (review 2026-11) — 'PENDING' không phải phase nào giao diện vẽ ⇒ bảng điều khiển trống
+        // trơn, không nút, không lỗi. FAILSAFE_ERROR hiện banner lỗi + nút thử lại (cùng khối DOOR_OPEN).
+        setRecallPhase('FAILSAFE_ERROR');
         return;
       }
 

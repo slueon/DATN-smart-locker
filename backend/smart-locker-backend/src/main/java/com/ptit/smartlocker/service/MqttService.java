@@ -1076,6 +1076,24 @@ public class MqttService implements MqttCallbackExtended {
     }
 
     /** Có phiên shipper đã xác thực và còn hiệu lực TẠI ĐÚNG TỦ này hay không. */
+    /**
+     * T10 (review 2026-11) — đơn đã giao cho một shipper thì phiên xác thực tại tủ phải là của CHÍNH
+     * shipper đó; đơn chưa giao ai thì giữ luật cũ "có phiên shipper bất kỳ tại tủ".
+     */
+    private boolean coPhienShipperChoDon(Order order, String lockerId) {
+        String assigned = order != null && order.getAssignedShipper() != null
+                ? order.getAssignedShipper().getUsername() : null;
+        if (assigned == null) {
+            return hasActiveShipperVerification(lockerId);
+        }
+        try {
+            return shipperService.hasVerifiedTokenOfShipperAtLocker(lockerId, assigned, LocalDateTime.now());
+        } catch (Exception e) {
+            log.warn("Không kiểm được phiên shipper của đơn {}: {}", order.getOrderId(), e.getMessage());
+            return false;
+        }
+    }
+
     private boolean hasActiveShipperVerification(String lockerId) {
         try {
             return shipperService.hasAnyVerifiedShipperToken(lockerId, LocalDateTime.now());
@@ -1330,7 +1348,9 @@ public class MqttService implements MqttCallbackExtended {
                             && (o.getLocker() == null
                                 || lockerIdOfMessage.equalsIgnoreCase(o.getLocker().getLockerId()))
                             && o.getShipperReservedAt() == null);
-            boolean coPhienShipper = hasActiveShipperVerification(lockerIdOfMessage);
+            boolean coPhienShipper = choKiosk
+                    .map(o -> coPhienShipperChoDon(o, lockerIdOfMessage))
+                    .orElseGet(() -> hasActiveShipperVerification(lockerIdOfMessage));
 
             if (choKiosk.isPresent() && coPhienShipper) {
                 Order o = choKiosk.get();
@@ -1378,7 +1398,9 @@ public class MqttService implements MqttCallbackExtended {
         String orderLockerId = order.getLocker().getLockerId();
 
         // Xác thực shipper vẫn bắt buộc trước khi mở cửa.
-        if (!hasActiveShipperVerification(orderLockerId)) {
+        // T10 (review 2026-11) — đơn đã giao cho một shipper thì phiên xác thực phải là của CHÍNH
+        // shipper đó; trước đây chỉ cần "có ai đó đã xác thực ở tủ" là ai cầm nhãn đơn cũng mở được.
+        if (!coPhienShipperChoDon(order, orderLockerId)) {
             String reason = "đơn " + order.getOrderId() + " đã đặt trước nhưng chưa có shipper"
                     + " xác thực tại tủ (" + lockerIdOfMessage + ")";
             log.warn("Quét mã '{}' → TỪ CHỐI: {}", scanned, reason);
@@ -1616,6 +1638,13 @@ public class MqttService implements MqttCallbackExtended {
                     order.getOrderId(), order.getStatus(), oneBased);
             return;
         }
+        if (!coPhienShipperChoDon(order, locker.getLockerId())) {
+            log.warn("select_compartment: đơn {} giao cho shipper khác với phiên đang xác thực tại tủ {} — bỏ qua",
+                    order.getOrderId(), locker.getLockerId());
+            tuChoiChonNgan(locker, order, scanned, oneBased,
+                    "Đơn này không thuộc shipper đang xác thực tại tủ — không gán ngăn");
+            return;
+        }
         if (order.getLocker() != null
                 && !locker.getLockerId().equalsIgnoreCase(order.getLocker().getLockerId())) {
             log.warn("select_compartment: đơn {} thuộc tủ {} nhưng bản tin đến từ tủ {} — không cập nhật",
@@ -1636,6 +1665,16 @@ public class MqttService implements MqttCallbackExtended {
         if ("OCCUPIED".equals(targetStatus) || "OUT_OF_SERVICE".equals(targetStatus)) {
             log.warn("select_compartment: ngăn {} của tủ {} đang {} — từ chối gán đơn {}",
                     oneBased, locker.getLockerId(), targetStatus, order.getOrderId());
+            return;
+        }
+        // T7 (review 2026-11) — ngăn đang giữ cho ĐƠN KHÁC (đặt trước, đang nạp...) thì từ chối; trước
+        // đây chỉ chặn OCCUPIED/OUT_OF_SERVICE nên hai đơn cùng trỏ một ngăn RESERVED.
+        if (orderRepository.countOtherActiveOrdersForCompartment(target.get().getCompartmentId(),
+                order.getOrderId(), Order.HOLDING_COMPARTMENT_STATUSES) > 0) {
+            log.warn("select_compartment: ngăn {} của tủ {} đang được đơn khác giữ — từ chối gán đơn {}",
+                    oneBased, locker.getLockerId(), order.getOrderId());
+            tuChoiChonNgan(locker, order, scanned, oneBased,
+                    "Ngăn #" + oneBased + " đang được giữ cho đơn khác — KHÔNG bỏ hàng, đóng cửa và chọn ngăn khác");
             return;
         }
 
@@ -1674,6 +1713,15 @@ public class MqttService implements MqttCallbackExtended {
         // KHÔNG publishCommand ở bất kỳ nhánh nào: tủ đã tự mở bằng phần cứng.
         log.info("Kiosk chọn ngăn {} tại tủ {} cho đơn {} — đã ghi nhận, không ra lệnh mở",
                 oneBased, locker.getLockerId(), order.getOrderId());
+    }
+
+    /**
+     * T7 (review 2026-11) — báo cho web shipper khi tủ đã tự mở ngăn bằng phần cứng nhưng backend
+     * từ chối gán đơn. Trước đây chỉ ghi log: shipper vẫn bỏ hàng vào ngăn, mà hệ thống không biết.
+     */
+    private void tuChoiChonNgan(Locker locker, Order order, String scanned, int oneBased, String message) {
+        kioskEventService.record(locker.getLockerId(), KioskEventService.ORDER_INVALID,
+                order.getOrderId(), scanned, oneBased, null, message);
     }
 
     private void handleCompartmentStatus(String topic, String rel, Payload payload, String payloadStr) {
@@ -1788,10 +1836,21 @@ public class MqttService implements MqttCallbackExtended {
                         .findByLockerAndStatusWithCompartment(locker.getLockerId(), "OVERDUE").stream()
                         .anyMatch(o -> o.getCompartment() != null && o.getCompartment().getCompIndex().equals(compIndex));
 
-                if (coDonTrongNgan) {
+                // T7 (review 2026-11) — hai trạng thái nữa không được cảm biến tự đổi:
+                //   • OUT_OF_SERVICE: admin khoá bảo trì; chỉ `setCompartmentMaintenance` được mở lại.
+                //   • RESERVED đang có đơn PENDING trỏ vào (shipper đã đặt trước, chưa mở cửa): bản
+                //     tin định kỳ `has_item:0` từng nhả ngăn về EMPTY ⇒ ngăn cấp cho đơn khác.
+                // RESERVED mồ côi (không đơn nào giữ) vẫn được dọn về EMPTY như cũ.
+                String trangThaiNgan = comp.getStatus() == null ? "" : comp.getStatus().toUpperCase(Locale.ROOT);
+                boolean nganBiKhoa = "OUT_OF_SERVICE".equals(trangThaiNgan)
+                        || ("RESERVED".equals(trangThaiNgan) && orderRepository
+                        .findByLockerAndStatusWithCompartment(locker.getLockerId(), "PENDING").stream()
+                        .anyMatch(o -> o.getCompartment() != null && o.getCompartment().getCompIndex().equals(compIndex)));
+
+                if (coDonTrongNgan || nganBiKhoa) {
                     // Trạng thái ngăn do luồng chốt quyết định; ở đây chỉ ghi nhận dữ liệu cảm biến.
-                    log.debug("Ngăn {} tủ {} đang thuộc một đơn có hàng — không tự đặt trạng thái theo has_item={}",
-                            compIndex, locker.getLockerId(), hasItem);
+                    log.debug("Ngăn {} tủ {} đang thuộc một đơn có hàng hoặc bị khoá ({}) — không tự đặt trạng thái theo has_item={}",
+                            compIndex, locker.getLockerId(), trangThaiNgan, hasItem);
                 } else {
                     comp.setStatus(hasItem ? "OCCUPIED" : "EMPTY");
                 }
@@ -1843,7 +1902,11 @@ public class MqttService implements MqttCallbackExtended {
         });
 
         locker.setLastHeartbeat(LocalDateTime.now());
-        locker.setConnectionStatus("ONLINE");
+        // T6 (review 2026-11) — giữ MAINTENANCE như `handleLockerStatus`. Firmware gửi trạng thái ngăn
+        // ~5 giây/lần; thiếu guard này thì admin khoá bảo trì chỉ có tác dụng vài giây.
+        if (!"MAINTENANCE".equalsIgnoreCase(locker.getConnectionStatus())) {
+            locker.setConnectionStatus("ONLINE");
+        }
         lockerRepository.save(locker);
     }
 
