@@ -13,12 +13,6 @@ import {
   Check, Cpu, Sparkles, Layers, Search, ChevronRight, Wrench, Trash2
 } from 'lucide-react';
 
-const INITIAL_USERS = [
-  { id: 1, username: 'admin', fullName: 'Quản Trị Viên Hệ Thống', phone: '0900000001', role: 'ADMIN' },
-  { id: 2, username: 'shipper', fullName: 'Nguyễn Văn Shipper PTIT', phone: '0900000002', role: 'SHIPPER' },
-  { id: 3, username: 'khachhang', fullName: 'Đoàn Viết Hoàng', phone: '0988123456', role: 'CUSTOMER' },
-];
-
 export default function AdminTab({ currentUser }) {
   const [activeAdminSubTab, setActiveAdminSubTab] = useState('kpi'); // 'kpi', 'matrix', 'overdue', 'users', 'logs'
   const [maintenanceResult, setMaintenanceResult] = useState(null);
@@ -45,7 +39,10 @@ export default function AdminTab({ currentUser }) {
 
   const [lockers, setLockers] = useState([]);
   const [orders, setOrders] = useState([]);
-  const [users, setUsers] = useState(INITIAL_USERS);
+  // Review 2026-11 — bắt đầu RỖNG, không dựng danh sách giả (id 1/2/3): nút xoá dùng id thật nên
+  // xoá theo danh sách giả là xoá nhầm user thật có cùng id.
+  const [users, setUsers] = useState([]);
+  const [creatingUser, setCreatingUser] = useState(false);
   const [filterRole, setFilterRole] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -236,19 +233,19 @@ export default function AdminTab({ currentUser }) {
     setLoading(true);
     try {
       const res = await authApi.getUsers(filterRole);
-      if (res.data?.data && res.data.data.length > 0) {
-        const cleaned = res.data.data.map((u) => ({
-          ...u,
-          fullName: getDisplayName(u),
-        }));
-        setUsers(cleaned);
-      }
+      // Review 2026-11 — luôn ghi kết quả, kể cả rỗng: trước đây `length > 0` nên lọc vai trò không
+      // có ai thì vẫn hiện danh sách của vai trò trước.
+      const cleaned = (res.data?.data || []).map((u) => ({
+        ...u,
+        fullName: getDisplayName(u),
+      }));
+      setUsers(cleaned);
     } catch (err) {
-      setUsers(
-        filterRole
-          ? INITIAL_USERS.filter((u) => u.role === filterRole)
-          : INITIAL_USERS
-      );
+      // Review 2026-11 — lỗi thì GIỮ danh sách cũ và báo lỗi; không thay bằng dữ liệu giả.
+      setUserMsg({
+        text: err?.response?.data?.message || 'Không tải được danh sách tài khoản từ máy chủ. Vui lòng thử lại.',
+        type: 'error',
+      });
     } finally {
       setLoading(false);
     }
@@ -377,6 +374,9 @@ export default function AdminTab({ currentUser }) {
 
   const handleCreateAccount = async (e) => {
     e.preventDefault();
+    // Review 2026-11 — chặn bấm 2 lần: lần 2 báo "đã tồn tại" dù lần 1 đã tạo thành công.
+    if (creatingUser) return;
+    setCreatingUser(true);
     setUserMsg({ text: '', type: '' });
     try {
       const res = await authApi.createAccountByAdmin({
@@ -405,6 +405,8 @@ export default function AdminTab({ currentUser }) {
         text: err?.response?.data?.message || err?.message || 'Không kết nối được máy chủ, tài khoản CHƯA được tạo.',
         type: 'error',
       });
+    } finally {
+      setCreatingUser(false);
     }
   };
 
@@ -1395,10 +1397,11 @@ export default function AdminTab({ currentUser }) {
               <div className="sm:col-span-2 lg:col-span-5 flex justify-end">
                 <button
                   type="submit"
-                  className="ios-btn bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold text-xs py-2.5 px-5 rounded-xl transition shadow-md shadow-blue-500/25 flex items-center gap-1.5 cursor-pointer border border-white/20"
+                  disabled={creatingUser}
+                  className="ios-btn bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold text-xs py-2.5 px-5 rounded-xl transition shadow-md shadow-blue-500/25 flex items-center gap-1.5 cursor-pointer border border-white/20 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <UserPlus className="w-4 h-4" />
-                  <span>Xác nhận cấp tài khoản</span>
+                  <span>{creatingUser ? 'Đang cấp…' : 'Xác nhận cấp tài khoản'}</span>
                 </button>
               </div>
             </form>

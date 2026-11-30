@@ -120,8 +120,11 @@ export default function App() {
       }
       deletedSessions = response.data.data;
     } catch (err) {
-      window.alert(err?.response?.data?.message || 'Không thể đăng xuất khỏi máy chủ. Vui lòng thử lại.');
-      return;
+      // Review 2026-11 — VẪN xoá phiên phía trình duyệt khi máy chủ lỗi/mất mạng. Trước đây `return`
+      // ở đây: backend sập là người dùng trên máy dùng chung không đăng xuất được, token còn nguyên.
+      window.alert((err?.response?.data?.message || 'Không liên lạc được máy chủ.')
+        + ' Đã đăng xuất trên trình duyệt này; phiên phía máy chủ có thể chưa được thu hồi.');
+      deletedSessions = null;
     }
     setCurrentUser(null);
     clearAuthSession();

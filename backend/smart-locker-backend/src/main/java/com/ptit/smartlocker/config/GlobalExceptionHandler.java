@@ -99,8 +99,44 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(RuntimeException.class)
     public ResponseEntity<ApiResponse<Void>> handleRuntime(RuntimeException ex) {
+        // Review 2026-11 — lỗi tầng dữ liệu/hệ thống (Spring DAO, JPA/Hibernate, JDBC) KHÔNG trả nguyên
+        // message: nó chứa câu SQL, tên bảng, tên constraint. Chỉ RuntimeException do code nghiệp vụ tự
+        // ném (message tiếng Việt cho người dùng) mới trả nguyên văn như cũ.
+        if (laLoiNoiBo(ex)) {
+            log.error("[API 500] Lỗi tầng dữ liệu: {}", ex.getMessage(), ex);
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body(ApiResponse.error("Hệ thống gặp lỗi không mong muốn. Vui lòng thử lại sau!"));
+        }
         log.warn("[API 400] RuntimeException: {}", ex.getMessage());
         return ResponseEntity.badRequest().body(ApiResponse.error(ex.getMessage()));
+    }
+
+    /**
+     * Thông điệp an toàn để trả cho client từ các khối {@code catch (Exception e)} còn lại ở controller:
+     * lỗi nội bộ ⇒ câu chung, lỗi nghiệp vụ ⇒ nguyên văn.
+     */
+    public static String thongDiepAnToan(Throwable ex) {
+        if (ex == null || laLoiNoiBo(ex)) {
+            if (ex != null) {
+                log.error("[API] Lỗi tầng dữ liệu bị che khỏi client: {}", ex.getMessage(), ex);
+            }
+            return "Hệ thống gặp lỗi không mong muốn. Vui lòng thử lại sau!";
+        }
+        return ex.getMessage();
+    }
+
+    /** Ngoại lệ đến từ framework/DB (thông điệp kỹ thuật), không phải từ code nghiệp vụ của dự án. */
+    static boolean laLoiNoiBo(Throwable ex) {
+        for (Throwable t = ex; t != null; t = t.getCause()) {
+            if (t instanceof org.springframework.dao.DataAccessException
+                    || t instanceof jakarta.persistence.PersistenceException
+                    || t instanceof java.sql.SQLException
+                    || t.getClass().getName().startsWith("org.hibernate.")) {
+                return true;
+            }
+            if (t.getCause() == t) break;
+        }
+        return false;
     }
 
     /** Lỗi không lường trước — 500, và ghi log kèm stack để còn điều tra. */

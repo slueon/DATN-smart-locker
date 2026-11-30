@@ -335,10 +335,20 @@ public class PickupService {
      *         DEPOSITED) hoặc không có đơn nào đang mở phiên.
      */
     @Transactional
-    public boolean chotPhienLayHang(Order order, Compartment compartment, boolean conHang) {
+    public boolean chotPhienLayHang(Order orderIn, Compartment compartmentIn, boolean conHang) {
+        if (orderIn == null) {
+            return false;
+        }
+        // Review 2026-11 — như T9 (`chotPhienNapHang`): KHÔNG dùng entity truyền vào (MqttService đọc
+        // ngoài transaction, không khoá). Nạp lại có khoá dòng rồi mới kiểm trạng thái, để không merge
+        // bản cũ đè lên thay đổi mà luồng khác (scheduler OVERDUE, API) vừa commit.
+        final Order order = orderRepository.findByIdForUpdate(orderIn.getOrderId()).orElse(null);
         if (order == null || !"PICKUP_OPENED".equalsIgnoreCase(order.getStatus())) {
             return false;
         }
+        final Compartment compartment = order.getCompartment() != null
+                ? compartmentRepository.findById(order.getCompartment().getCompartmentId()).orElse(compartmentIn)
+                : compartmentIn;
 
         credentialRepository.findByOrder_OrderId(order.getOrderId()).ifPresent(cred -> {
             if (!conHang) {

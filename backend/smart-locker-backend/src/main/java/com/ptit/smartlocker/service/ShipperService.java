@@ -183,6 +183,29 @@ public class ShipperService {
         return han != null && han.isAfter(now) && !han.isAfter(now.plusMinutes(shipperSessionMinutes).plusMinutes(1));
     }
 
+    /**
+     * Review 2026-11 — cửa ngăn vừa mở: đơn PENDING → PENDING_OPENED, trong transaction có khoá dòng.
+     * Đơn đã đổi trạng thái (ví dụ web vừa chốt DEPOSITED) thì không làm gì.
+     *
+     * @param directSessionMinutes hạn phiên nạp trực tiếp (đơn không đặt trước), tính từ lúc mở cửa
+     * @return {@code true} nếu đã mở phiên
+     */
+    @Transactional
+    public boolean moPhienNapKhiMoCua(String orderId, long directSessionMinutes) {
+        Order order = orderRepository.findByIdForUpdate(orderId).orElse(null);
+        if (order == null || !"PENDING".equalsIgnoreCase(order.getStatus())) {
+            return false;
+        }
+        order.setStatus("PENDING_OPENED");
+        // Phiên nạp trực tiếp (không đặt trước): hạn phiên tính từ LÚC MỞ CỬA, không phải lúc tạo đơn.
+        // Đơn đặt trước giữ nguyên hạn riêng của nó.
+        if (order.getShipperReservedAt() == null) {
+            order.setReserveExpiresAt(LocalDateTime.now().plusMinutes(directSessionMinutes));
+        }
+        orderRepository.save(order);
+        return true;
+    }
+
     /** T10 — có phiên còn hạn của ĐÚNG shipper {@code shipperUsername} tại tủ {@code lockerId} không. */
     @Transactional(readOnly = true)
     public boolean hasVerifiedTokenOfShipperAtLocker(String lockerId, String shipperUsername, LocalDateTime now) {

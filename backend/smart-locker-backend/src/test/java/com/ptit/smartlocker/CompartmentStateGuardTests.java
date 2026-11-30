@@ -43,6 +43,7 @@ class CompartmentStateGuardTests {
     @Autowired private CompartmentRepository compartmentRepository;
     @Autowired private OrderRepository orderRepository;
     @Autowired private ShipperIdentityTokenRepository tokenRepository;
+    @Autowired private com.ptit.smartlocker.repository.UserRepository userRepository;
 
     private Locker locker;
 
@@ -135,6 +136,51 @@ class CompartmentStateGuardTests {
 
         assertNull(orderRepository.findById("ORD-T7-B").orElseThrow().getCompartment(),
                 "Đơn B không được gán vào ngăn đang giữ cho đơn A");
+    }
+
+    @Test
+    @DisplayName("Đợt 3: cửa mở mà shipper của đơn PENDING chưa xác thực tại tủ ⇒ không mở phiên nạp cho đơn đó")
+    void cuaMoKhongMoPhienChoDonCuaShipperKhac() {
+        com.ptit.smartlocker.entity.User shipperA = userRepository.save(com.ptit.smartlocker.entity.User.builder()
+                .username("dot3_shipper_a").password("x").fullName("Đợt 3 A").phone("0990330001").role("SHIPPER").build());
+        Compartment c = comp(1);
+        c.setStatus("RESERVED");
+        compartmentRepository.save(c);
+        Order x = saveOrder("ORD-D3-X", c, "PENDING", false);
+        x.setAssignedShipper(shipperA);
+        orderRepository.save(x);
+        // Chỉ shipper khác có phiên tại tủ.
+        tokenRepository.save(ShipperIdentityToken.builder().shipperId("shipper").dynamicToken("SHIP-D3-OTHER")
+                .createdAt(LocalDateTime.now()).expiredAt(LocalDateTime.now().plusMinutes(5))
+                .isVerified(true).lockerId(LOCKER).build());
+
+        publish("ptit/Tu_1/compartment/1/status",
+                "{\"locker_id\":\"Tu_1\",\"weight\":0,\"door_closed\":0,\"has_item\":0}");
+
+        assertEquals("PENDING", orderRepository.findById("ORD-D3-X").orElseThrow().getStatus(),
+                "Đơn của shipper A không được mở phiên khi A không có mặt ở tủ");
+    }
+
+    @Test
+    @DisplayName("Đợt 3: cửa mở và shipper của đơn đang xác thực tại tủ ⇒ mở phiên nạp như cũ")
+    void cuaMoMoPhienChoDungShipper() {
+        com.ptit.smartlocker.entity.User shipperA = userRepository.save(com.ptit.smartlocker.entity.User.builder()
+                .username("dot3_shipper_a2").password("x").fullName("Đợt 3 A2").phone("0990330002").role("SHIPPER").build());
+        Compartment c = comp(1);
+        c.setStatus("RESERVED");
+        compartmentRepository.save(c);
+        Order x = saveOrder("ORD-D3-Y", c, "PENDING", true);
+        x.setAssignedShipper(shipperA);
+        orderRepository.save(x);
+        tokenRepository.save(ShipperIdentityToken.builder().shipperId("dot3_shipper_a2").dynamicToken("SHIP-D3-A2")
+                .createdAt(LocalDateTime.now()).expiredAt(LocalDateTime.now().plusMinutes(5))
+                .isVerified(true).lockerId(LOCKER).build());
+
+        publish("ptit/Tu_1/compartment/1/status",
+                "{\"locker_id\":\"Tu_1\",\"weight\":0,\"door_closed\":0,\"has_item\":0}");
+
+        assertEquals("PENDING_OPENED", orderRepository.findById("ORD-D3-Y").orElseThrow().getStatus());
+        assertEquals("RESERVED", comp(1).getStatus(), "Ngăn đang mở nạp không được về EMPTY");
     }
 
     // ------------------------------------------------------------------ T8

@@ -966,6 +966,20 @@ public class MqttService implements MqttCallbackExtended {
      * nên không cho client tự chọn số dòng tuỳ ý.
      */
     public List<com.ptit.smartlocker.dto.CommandLogDTO> getCommandHistory(String lockerId, Integer limit) {
+        return getCommandHistory(lockerId, limit, null);
+    }
+
+    /**
+     * Review 2026-11 — {@code onlyShipper != null}: chỉ giữ lệnh gắn với đơn được giao cho shipper đó.
+     * Trước đây SHIPPER xem được lịch sử mở tủ của toàn hệ thống, kèm tên + SĐT khách của mọi đơn.
+     */
+    public List<com.ptit.smartlocker.dto.CommandLogDTO> getCommandHistory(String lockerId, Integer limit,
+                                                                          String onlyShipper) {
+        return getCommandHistoryCore(lockerId, limit, onlyShipper);
+    }
+
+    private List<com.ptit.smartlocker.dto.CommandLogDTO> getCommandHistoryCore(String lockerId, Integer limit,
+                                                                              String onlyShipper) {
         int safeLimit = 50;
         if (limit != null) {
             safeLimit = Math.max(1, Math.min(limit, 200));
@@ -974,8 +988,10 @@ public class MqttService implements MqttCallbackExtended {
                 ? null
                 : lockerId.trim();
 
-        List<CommandLog> logs = commandLogRepository
-                .findRecentWithLocker(filter, org.springframework.data.domain.PageRequest.of(0, safeLimit));
+        org.springframework.data.domain.PageRequest page = org.springframework.data.domain.PageRequest.of(0, safeLimit);
+        List<CommandLog> logs = onlyShipper == null
+                ? commandLogRepository.findRecentWithLocker(filter, page)
+                : commandLogRepository.findRecentWithLockerForShipper(filter, onlyShipper, page);
 
         // GĐ9 — tra tên khách cho các lệnh có gắn đơn, bằng ĐÚNG MỘT query.
         //
@@ -1030,7 +1046,14 @@ public class MqttService implements MqttCallbackExtended {
                 // Đây là cơ chế nhận ra bản tin của CHÍNH MÌNH khi broker đẩy ngược về. Nếu ghi
                 // SAU (bên trong task), bản tin do mình publish có thể được xử lý như bản tin của
                 // tủ trước khi kịp đánh dấu — sai nghiệp vụ và khó truy vết.
-                recentlyPublished.put(echoKey(topic, payload), System.currentTimeMillis());
+                long nowMs = System.currentTimeMillis();
+                // Review 2026-11 — dọn khoá quá cửa sổ echo. Khoá chỉ bị xoá khi được tra lại sau
+                // 5 giây; payload mang giá trị đổi liên tục (timestamp, weight) tạo khoá mới mãi
+                // ⇒ map lớn dần không giới hạn suốt thời gian chạy.
+                if (recentlyPublished.size() > 200) {
+                    recentlyPublished.values().removeIf(t -> nowMs - t > ECHO_WINDOW_MS);
+                }
+                recentlyPublished.put(echoKey(topic, payload), nowMs);
 
                 if (daLogAsync.compareAndSet(false, true)) {
                     log.info("GĐ45 — publish MQTT chuyển sang BẤT ĐỒNG BỘ (executor 1 luồng "
@@ -1242,7 +1265,9 @@ public class MqttService implements MqttCallbackExtended {
         } else {
             locker.setConnectionStatus(connectionStatus);
         }
-        lockerRepository.save(locker);
+        // Review 2026-11 — UPDATE có chọn cột, guard MAINTENANCE nằm trong SQL (xem touchHeartbeat):
+        // `save(locker)` cũ ghi đè bảo trì admin vừa bật trong lúc bản tin đang xử lý.
+        lockerRepository.touchHeartbeat(locker.getLockerId(), locker.getLastHeartbeat(), connectionStatus);
         saveEvent(locker, "HW_MQTT_STATUS", payloadStr);
     }
 
@@ -1441,7 +1466,11 @@ public class MqttService implements MqttCallbackExtended {
             publishVerified(locker.getLockerId(), "customer", "-1");
             return;
         }
-        long ready = orders.stream().filter(o -> "DEPOSITED".equalsIgnoreCase(o.getStatus())).count();
+        // Review 2026-11 — chỉ đếm kiện ĐANG Ở TỦ NÀY. Trước đây đếm mọi tủ: khách được báo "có N
+        // kiện" ở tủ không chứa hàng của họ rồi nhập OTP mãi không mở được.
+        String tuNay = locker.getLockerId();
+        long ready = orders.stream().filter(o -> "DEPOSITED".equalsIgnoreCase(o.getStatus())
+                && o.getLocker() != null && tuNay.equalsIgnoreCase(o.getLocker().getLockerId())).count();
         publishVerified(locker.getLockerId(), "customer", ready > 0 ? String.valueOf(ready) : "0");
     }
 
@@ -1786,18 +1815,23 @@ public class MqttService implements MqttCallbackExtended {
                             || !comp.getCompartmentId().equals(ord.getCompartment().getCompartmentId())) {
                         continue;
                     }
-                    // GĐ65b: shipper có thể chọn ngăn trực tiếp khi nạp, không nhất thiết đặt trước.
-                    // Khi cửa mở, tất cả đơn PENDING đang gán đúng ngăn đều mở PENDING_OPENED để
-                    // trạng thái cửa đóng có thể chốt thành DEPOSITED hoặc DEPOSIT_LEFT_EMPTY.
-                    ord.setStatus("PENDING_OPENED");
-                    // Phiên nạp trực tiếp (không đặt trước): hạn phiên tính từ LÚC MỞ CỬA, không
-                    // phải lúc tạo đơn. Đơn đặt trước giữ nguyên hạn riêng của nó.
-                    if (ord.getShipperReservedAt() == null) {
-                        ord.setReserveExpiresAt(LocalDateTime.now().plusMinutes(directDepositSessionMinutes));
+                    // Review 2026-11 — chỉ mở phiên cho đơn mà shipper được giao ĐANG xác thực tại tủ.
+                    // Trước đây lấy "đơn PENDING đầu tiên trỏ vào ngăn": shipper B mở ngăn (select bị
+                    // từ chối, mở khẩn cấp...) thì đơn X của shipper A bị chốt DEPOSITED bằng kiện của B.
+                    if (!coPhienShipperChoDon(ord, locker.getLockerId())) {
+                        log.info("Cửa ngăn {} tủ {} mở nhưng shipper của đơn {} chưa xác thực tại tủ — không mở phiên nạp",
+                                compIndex, locker.getLockerId(), ord.getOrderId());
+                        continue;
                     }
-                    orderRepository.save(ord);
-                    log.info("Cửa ngăn {} tủ {} vừa mở — đơn {} sang PENDING_OPENED",
-                            compIndex, locker.getLockerId(), ord.getOrderId());
+                    // GĐ65b: shipper có thể chọn ngăn trực tiếp khi nạp, không nhất thiết đặt trước.
+                    // Khi cửa mở, đơn PENDING đang gán đúng ngăn mở PENDING_OPENED để trạng thái cửa
+                    // đóng có thể chốt thành DEPOSITED hoặc DEPOSIT_LEFT_EMPTY.
+                    // Review 2026-11 — mở phiên trong transaction có khoá dòng (ShipperService): bản
+                    // `save(ord)` cũ merge đơn đọc ngoài transaction, đè DEPOSITED mà web vừa chốt.
+                    if (shipperService.moPhienNapKhiMoCua(ord.getOrderId(), directDepositSessionMinutes)) {
+                        log.info("Cửa ngăn {} tủ {} vừa mở — đơn {} sang PENDING_OPENED",
+                                compIndex, locker.getLockerId(), ord.getOrderId());
+                    }
                     break;
                 }
             }
@@ -1814,27 +1848,12 @@ public class MqttService implements MqttCallbackExtended {
                 // Nay: chỉ luồng CHỐT (đọc đủ `weight` + `ir_detected` + `door_closed`) được đổi
                 // trạng thái ngăn. Vẫn LUÔN ghi weight/ir/is_door_closed ở trên — dữ liệu cảm biến
                 // là thật, cấm bỏ qua (điều cấm bổ sung của Chief).
-                boolean coDonTrongNgan = orderRepository
-                        .findByLockerAndStatusWithCompartment(locker.getLockerId(), "DEPOSITED").stream()
-                        .anyMatch(o -> o.getCompartment() != null && o.getCompartment().getCompIndex().equals(compIndex))
-                        || orderRepository
-                        .findByLockerAndStatusWithCompartment(locker.getLockerId(), "PICKUP_OPENED").stream()
-                        .anyMatch(o -> o.getCompartment() != null && o.getCompartment().getCompIndex().equals(compIndex))
-                        // GĐ31b — đơn đang trong phiên NẠP cũng phải giữ nguyên trạng thái ngăn
-                        // (`RESERVED`): nếu để `has_item:0` đặt `EMPTY` thì ngăn bị cấp cho đơn
-                        // khác đúng lúc shipper đang mở cửa nạp hàng.
-                        || orderRepository
-                        .findByLockerAndStatusWithCompartment(locker.getLockerId(), "PENDING_OPENED").stream()
-                        .anyMatch(o -> o.getCompartment() != null && o.getCompartment().getCompIndex().equals(compIndex))
-                        // GĐ50 — ĐƠN QUÁ HẠN CŨNG ĐANG GIỮ NGĂN.
-                        //
-                        // Thiếu nhánh này thì `ORD-OVERDUE01` (OVERDUE, trỏ vào ngăn 2) bị một bản
-                        // tin `has_item:0` đặt ngăn về EMPTY ⇒ ngăn được cấp cho đơn khác trong khi
-                        // đơn quá hạn vẫn trỏ vào đó (đúng lỗi "hai đơn một ngăn"). Ngăn của đơn quá
-                        // hạn chỉ được giải phóng qua luồng thu hồi của shipper (GĐ46).
-                        || orderRepository
-                        .findByLockerAndStatusWithCompartment(locker.getLockerId(), "OVERDUE").stream()
-                        .anyMatch(o -> o.getCompartment() != null && o.getCompartment().getCompIndex().equals(compIndex));
+                // GĐ31b — đơn đang trong phiên NẠP (PENDING_OPENED) cũng giữ nguyên trạng thái ngăn.
+                // GĐ50 — đơn QUÁ HẠN cũng đang giữ ngăn (chỉ luồng thu hồi GĐ46 được giải phóng).
+                // Review 2026-11 — gộp 4 truy vấn tải cả danh sách đơn của tủ thành 1 câu COUNT theo
+                // ngăn (bản tin này đến ~5 giây/ngăn).
+                boolean coDonTrongNgan = orderRepository.countByCompartmentAndStatusIn(comp.getCompartmentId(),
+                        List.of("DEPOSITED", "PICKUP_OPENED", "PENDING_OPENED", "OVERDUE")) > 0;
 
                 // T7 (review 2026-11) — hai trạng thái nữa không được cảm biến tự đổi:
                 //   • OUT_OF_SERVICE: admin khoá bảo trì; chỉ `setCompartmentMaintenance` được mở lại.
@@ -1844,18 +1863,29 @@ public class MqttService implements MqttCallbackExtended {
                 String trangThaiNgan = comp.getStatus() == null ? "" : comp.getStatus().toUpperCase(Locale.ROOT);
                 boolean nganBiKhoa = "OUT_OF_SERVICE".equals(trangThaiNgan)
                         || ("RESERVED".equals(trangThaiNgan) && orderRepository
-                        .findByLockerAndStatusWithCompartment(locker.getLockerId(), "PENDING").stream()
-                        .anyMatch(o -> o.getCompartment() != null && o.getCompartment().getCompIndex().equals(compIndex)));
+                        .countByCompartmentAndStatusIn(comp.getCompartmentId(), List.of("PENDING")) > 0);
 
                 if (coDonTrongNgan || nganBiKhoa) {
                     // Trạng thái ngăn do luồng chốt quyết định; ở đây chỉ ghi nhận dữ liệu cảm biến.
                     log.debug("Ngăn {} tủ {} đang thuộc một đơn có hàng hoặc bị khoá ({}) — không tự đặt trạng thái theo has_item={}",
                             compIndex, locker.getLockerId(), trangThaiNgan, hasItem);
                 } else {
-                    comp.setStatus(hasItem ? "OCCUPIED" : "EMPTY");
+                    String moi = hasItem ? "OCCUPIED" : "EMPTY";
+                    if (!moi.equals(trangThaiNgan)) {
+                        // Review 2026-11 — compare-and-set: luồng nạp/lấy hàng đã đổi trạng thái ngăn
+                        // sau khi bản tin này đọc `comp` thì KHÔNG ghi đè.
+                        if (compartmentRepository.compareAndSetStatus(comp.getCompartmentId(), comp.getStatus(), moi) > 0) {
+                            comp.setStatus(moi);
+                        } else {
+                            log.debug("Ngăn {} tủ {} đã đổi trạng thái trong lúc xử lý bản tin — bỏ qua has_item={}",
+                                    compIndex, locker.getLockerId(), hasItem);
+                        }
+                    }
                 }
             }
-            compartmentRepository.save(comp);
+            // Review 2026-11 — chỉ ghi cột cảm biến; KHÔNG `save(comp)` cả entity (ghi đè trạng thái
+            // ngăn bằng bản đọc từ đầu bản tin, ngoài transaction).
+            compartmentRepository.updateSensors(comp.getCompartmentId(), weight, doorClosed, irDetected);
 
             // GĐ31a — CHỐT PHIÊN LẤY HÀNG KHI CỬA ĐÓNG.
             //
@@ -1901,13 +1931,15 @@ public class MqttService implements MqttCallbackExtended {
             }
         });
 
-        locker.setLastHeartbeat(LocalDateTime.now());
         // T6 (review 2026-11) — giữ MAINTENANCE như `handleLockerStatus`. Firmware gửi trạng thái ngăn
-        // ~5 giây/lần; thiếu guard này thì admin khoá bảo trì chỉ có tác dụng vài giây.
+        // ~5 giây/lần; thiếu guard này thì admin khoá bảo trì chỉ có tác dụng vài giây. Guard nằm
+        // trong câu UPDATE để admin bật bảo trì GIỮA lúc xử lý bản tin cũng không bị ghi đè.
+        LocalDateTime now = LocalDateTime.now();
+        lockerRepository.touchHeartbeat(locker.getLockerId(), now, "ONLINE");
+        locker.setLastHeartbeat(now);
         if (!"MAINTENANCE".equalsIgnoreCase(locker.getConnectionStatus())) {
             locker.setConnectionStatus("ONLINE");
         }
-        lockerRepository.save(locker);
     }
 
     private void handleCompartmentEvent(String topic, String rel, Payload payload, String payloadStr) {

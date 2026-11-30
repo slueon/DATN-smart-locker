@@ -47,4 +47,27 @@ public interface CompartmentRepository extends JpaRepository<Compartment, Intege
      */
     @Query("SELECT c FROM Compartment c JOIN FETCH c.locker ORDER BY c.locker.lockerId ASC, c.compIndex ASC")
     List<Compartment> findAllWithLocker();
+
+    /**
+     * Review 2026-11 — ghi CHỈ cột cảm biến (null = giữ nguyên giá trị cũ). Trước đây MqttService
+     * {@code save(comp)} cả entity đọc từ đầu bản tin (ngoài transaction) nên ghi đè trạng thái ngăn
+     * mà luồng nạp/lấy hàng vừa commit trong lúc đó (ví dụ OCCUPIED → RESERVED).
+     */
+    @org.springframework.data.jpa.repository.Modifying
+    @org.springframework.transaction.annotation.Transactional
+    @Query("UPDATE Compartment c SET c.currentWeight = COALESCE(:weight, c.currentWeight), "
+            + "c.isDoorClosed = COALESCE(:doorClosed, c.isDoorClosed), "
+            + "c.irDetected = COALESCE(:irDetected, c.irDetected) WHERE c.compartmentId = :id")
+    int updateSensors(@Param("id") Integer id, @Param("weight") Double weight,
+                      @Param("doorClosed") Boolean doorClosed, @Param("irDetected") Boolean irDetected);
+
+    /**
+     * Review 2026-11 — đổi trạng thái ngăn CHỈ KHI DB vẫn đúng trạng thái đã đọc (compare-and-set).
+     * Trả 0 nếu luồng khác đã đổi trước ⇒ không ghi đè.
+     */
+    @org.springframework.data.jpa.repository.Modifying
+    @org.springframework.transaction.annotation.Transactional
+    @Query("UPDATE Compartment c SET c.status = :newStatus WHERE c.compartmentId = :id AND c.status = :expected")
+    int compareAndSetStatus(@Param("id") Integer id, @Param("expected") String expected,
+                            @Param("newStatus") String newStatus);
 }
