@@ -27,6 +27,14 @@ import java.time.LocalDateTime;
 @Builder
 public class Order {
 
+    /**
+     * Review 2026-11 (T8) — các trạng thái đơn ĐANG GIỮ một ngăn. Một định nghĩa dùng chung: trước
+     * đây mỗi nơi tự liệt kê và sót {@code PENDING_OPENED}/{@code PICKUP_OPENED}, nên ngăn đang mở
+     * nạp/lấy hàng bị đặt EMPTY rồi cấp cho đơn khác (hai đơn một ngăn).
+     */
+    public static final java.util.List<String> HOLDING_COMPARTMENT_STATUSES = java.util.List.of(
+            "PENDING", "PENDING_OPENED", "DEPOSITED", "PICKUP_OPENED", "OVERDUE");
+
     @Id
     @Column(name = "order_id", length = 50)
     private String orderId;

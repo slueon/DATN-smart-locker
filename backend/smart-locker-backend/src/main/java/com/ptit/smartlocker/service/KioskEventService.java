@@ -164,6 +164,19 @@ public class KioskEventService {
         return result;
     }
 
+    /**
+     * T2 (review 2026-11) — bản cho <b>web khách</b>: chỉ giữ sự kiện của đơn thuộc khách
+     * ({@code ownOrderIds}) và sự kiện {@link #CUSTOMER_METHOD_CHOSEN} (không gắn đơn, cần để web tự
+     * mở modal QR/OTP). Trước đây khách thấy mọi sự kiện ở mọi tủ — lộ orderId của người khác (bước
+     * 1 của chuỗi IDOR) và web hiện popup "lấy hàng thành công" của khách khác cùng tủ.
+     */
+    public List<KioskEvent> sinceForCustomer(String lockerId, Long after, java.util.Set<String> ownOrderIds) {
+        return since(lockerId, after).stream()
+                .filter(e -> CUSTOMER_METHOD_CHOSEN.equals(e.getType())
+                        || (e.getOrderId() != null && ownOrderIds.contains(e.getOrderId())))
+                .toList();
+    }
+
     /** Số thứ tự lớn nhất đã cấp; 0 nghĩa là chưa có sự kiện nào từ lúc khởi động. */
     public long latestSeq() {
         return seq.get();

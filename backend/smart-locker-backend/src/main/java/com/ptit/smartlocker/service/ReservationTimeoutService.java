@@ -159,8 +159,11 @@ public class ReservationTimeoutService {
         order.setReserveExpiresAt(null);
         orderRepository.save(order);
 
+        // T8 (review 2026-11) — chỉ nhả ngăn RESERVED/EMPTY; bản cũ "khác OCCUPIED" nên mở lại cả
+        // ngăn admin đang khoá bảo trì (OUT_OF_SERVICE).
         if (compartment != null
-                && !"OCCUPIED".equalsIgnoreCase(compartment.getStatus())) {
+                && ("RESERVED".equalsIgnoreCase(compartment.getStatus())
+                || "EMPTY".equalsIgnoreCase(compartment.getStatus()))) {
             compartment.setStatus("EMPTY");
             compartmentRepository.save(compartment);
         }

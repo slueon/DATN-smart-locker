@@ -128,6 +128,9 @@ export default function ShipperTab({ currentUser, onNavigateToRecall }) {
    */
   const [kioskEvents, setKioskEvents] = useState([]);
   const lastSeqRef = useRef(null);
+  // T13 (review 2026-11) — tủ / ngăn đang xem, đọc từ trong interval poll cảm biến (tránh stale closure).
+  const sensorLockerRef = useRef(null);
+  const activeCompIndexRef = useRef(null);
   // GĐ42 vòng 2 — tủ cuối cùng đã poll. Giữ lại để poll không chết khi danh sách PENDING rỗng.
   const lastPolledLockerRef = useRef(null);
   const [, setKioskError] = useState(null);
@@ -510,6 +513,9 @@ export default function ShipperTab({ currentUser, onNavigateToRecall }) {
     if (!lockerId) return null;
     try {
       const res = await lockerApi.getCompartments(lockerId);
+      // T13 (review 2026-11) — đổi sang tủ khác khi request cũ chưa về: bỏ kết quả của tủ cũ,
+      // không để nó ghi đè số đo của tủ đang xem.
+      if (sensorLockerRef.current && sensorLockerRef.current !== lockerId) return null;
       const list = res?.data?.data || [];
       if (!list.length) {
         setCompartments(null);
@@ -529,7 +535,9 @@ export default function ShipperTab({ currentUser, onNavigateToRecall }) {
 
       // `sensor` giữ nguyên ý nghĩa cũ: ngăn ĐANG THAO TÁC (phục vụ ô "Cửa Đang Mở"/"Trọng lượng"
       // và `sensorWeight`). Không đổi hành vi highlight — `activeSlotId` vẫn do caller truyền.
-      const compIndex = activeOrder?.compartmentIndex;
+      // T13 — đọc qua ref: interval 2 giây giữ bản hàm của lần render cũ, nơi `activeOrder` còn
+      // `compartmentIndex` cũ (null trước khi đặt trước) ⇒ ô Cửa/Trọng lượng hiện số của ngăn #1.
+      const compIndex = activeCompIndexRef.current;
       const comp = list.find((c) => c.compIndex === compIndex) || list[0];
       const data = {
         // DB lưu GRAM (xem ghi chú đơn vị ở khối state `sensor`), component hiểu KG → chia 1000.
@@ -704,6 +712,9 @@ export default function ShipperTab({ currentUser, onNavigateToRecall }) {
 
   const activeOrder = orders.find((o) => o.orderId === selectedOrderId)
     || (usingMockData ? filteredPending[0] : null);
+  useEffect(() => {
+    activeCompIndexRef.current = activeOrder?.compartmentIndex ?? null;
+  }, [activeOrder?.compartmentIndex]);
 
   // GĐ57 vòng sửa 1 — BẮT `DEPOSIT_SUCCESS` CỦA ĐƠN ĐANG CHỌN ĐỂ GIỮ THANH Ở BƯỚC 6.
   //
@@ -779,6 +790,7 @@ export default function ShipperTab({ currentUser, onNavigateToRecall }) {
   // Chỉ theo dõi tủ của đơn đang chọn; cleanup khi đổi tủ/đơn hoặc rời tab.
   useEffect(() => {
     const lockerId = activeOrder?.lockerId;
+    sensorLockerRef.current = lockerId || null;
     if (!lockerId) return undefined;
 
     loadCompartmentSensor(lockerId);

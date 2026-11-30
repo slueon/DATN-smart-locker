@@ -4,6 +4,25 @@ import 'leaflet/dist/leaflet.css';
 import { lockerApi, shipperApi } from '../services/api';
 // GĐ14 — lộ trình lái xe THẬT từ OSRM; lỗi thì fallback Haversine kèm nhãn cảnh báo.
 import { fetchDrivingRoute } from '../services/routingApi';
+
+/** Review 2026-11 — Leaflet `bindPopup(string)` gán thẳng innerHTML: dữ liệu từ API phải escape. */
+const escapeHtml = (value) => (value == null ? '' : String(value)
+  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  .replace(/"/g, '&quot;').replace(/'/g, '&#39;'));
+
+/** Review 2026-11 — khoảng cách (mét) giữa hai toạ độ, dùng để lọc nhiễu GPS. */
+const distanceMeters = (a, b) => {
+  const R = 6371000;
+  const toRad = (d) => (d * Math.PI) / 180;
+  const dLat = toRad(b.lat - a.lat);
+  const dLng = toRad(b.lng - a.lng);
+  const h = Math.sin(dLat / 2) ** 2
+    + Math.cos(toRad(a.lat)) * Math.cos(toRad(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+};
+
+/** Chỉ tính lại lộ trình khi shipper đã đi xa hơn ngưỡng này. */
+const GPS_MIN_MOVE_METERS = 50;
 import {
   MapPin, Navigation, RefreshCw, AlertTriangle, Package,
   Crosshair, Route, CheckCircle2, XCircle, Clock, ExternalLink
@@ -169,11 +188,16 @@ export default function ShipperRouteMap({ currentUser }) {
     setGeoStatus('asking');
     const watchId = navigator.geolocation.watchPosition(
       (pos) => {
-        setStart({
+        // Review 2026-11 — mỗi cập nhật GPS tạo object mới ⇒ effect `[start]` gọi lại 2 API backend +
+        // OSRM công cộng và vẽ lại bản đồ liên tục khi shipper di chuyển. Giữ NGUYÊN object cũ (không
+        // chạy lại effect) khi dịch chuyển chưa quá ngưỡng.
+        const next = {
           lat: pos.coords.latitude,
           lng: pos.coords.longitude,
           label: 'Vị trí thực tế của bạn',
-        });
+        };
+        setStart((prev) => (prev && prev.label === next.label
+          && distanceMeters(prev, next) < GPS_MIN_MOVE_METERS ? prev : next));
         setUsingMyLocation(true);
         setGeoStatus('ok');
         setErrorMsg(null);
@@ -438,7 +462,7 @@ export default function ShipperRouteMap({ currentUser }) {
       weight: 2,
     })
       .addTo(map)
-      .bindPopup(`<b>Điểm xuất phát</b><br/>${start.label}`);
+      .bindPopup(`<b>Điểm xuất phát</b><br/>${escapeHtml(start.label)}`);
     layersRef.current.push(startMarker);
 
     if (route.length === 0) {
@@ -485,8 +509,8 @@ export default function ShipperRouteMap({ currentUser }) {
         .addTo(map)
         .bindPopup(
           `<div style="min-width:170px">
-             <b>${idx + 1}. ${stop.name}</b><br/>
-             <span style="color:#475569;font-size:11px">${stop.lockerId}</span><br/>
+             <b>${idx + 1}. ${escapeHtml(stop.name)}</b><br/>
+             <span style="color:#475569;font-size:11px">${escapeHtml(stop.lockerId)}</span><br/>
              <span style="color:${color};font-weight:700;font-size:11px">${warn}${health.label} · ${formatAge(health.ageMs)}</span><br/>
              <span style="font-size:11px">${stop.orderCount} kiện cần nạp · chặng ${stop.legKm} km</span>
            </div>`

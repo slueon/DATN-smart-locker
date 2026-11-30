@@ -262,4 +262,9 @@ public interface OrderRepository extends JpaRepository<Order, String> {
             + "AND (:lockerId IS NULL OR l.lockerId = :lockerId) "
             + "ORDER BY o.createdAt DESC")
     List<Order> findForAdmin(@Param("status") String status, @Param("lockerId") String lockerId);
+
+    /** Review 2026-11 — số đơn ở các trạng thái {@code statuses} đang trỏ vào ngăn (1 câu COUNT). */
+    @Query("SELECT COUNT(o) FROM Order o WHERE o.compartment.compartmentId = :compartmentId AND o.status IN :statuses")
+    long countByCompartmentAndStatusIn(@Param("compartmentId") Integer compartmentId,
+                                       @Param("statuses") Collection<String> statuses);
 }

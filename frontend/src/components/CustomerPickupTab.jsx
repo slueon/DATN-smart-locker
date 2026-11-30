@@ -93,6 +93,19 @@ export default function CustomerPickupTab({ currentUser, lockerFilterId = null }
   const [generatingOtpId, setGeneratingOtpId] = useState(null);
   const [copiedOtp, setCopiedOtp] = useState(false);
   const [otpToast, setOtpToast] = useState(null);
+  // Review 2026-11 — một timer duy nhất cho toast: trước đây mỗi toast đặt `setTimeout` riêng và không
+  // huỷ timer cũ ⇒ toast mới bị timer của toast trước tắt sớm.
+  const otpToastTimerRef = useRef(null);
+  const scheduleOtpToastClear = () => {
+    if (otpToastTimerRef.current) clearTimeout(otpToastTimerRef.current);
+    otpToastTimerRef.current = setTimeout(() => {
+      otpToastTimerRef.current = null;
+      setOtpToast(null);
+    }, 4000);
+  };
+  useEffect(() => () => {
+    if (otpToastTimerRef.current) clearTimeout(otpToastTimerRef.current);
+  }, []);
   const [nowTime, setNowTime] = useState(Date.now());
 
   // GĐ37 — trạng thái tải THẬT của danh sách đơn, để hiện skeleton thay cho màn trắng.
@@ -286,7 +299,7 @@ export default function CustomerPickupTab({ currentUser, lockerFilterId = null }
   const MSG_QUA_HAN_LUU_KHO = 'Đơn hàng đã quá hạn lưu kho tại tủ. Vui lòng liên hệ quản trị viên để được hỗ trợ!';
   const baoQuaHanLuuKho = () => {
     setOtpToast(MSG_QUA_HAN_LUU_KHO);
-    setTimeout(() => setOtpToast(null), 4000);
+    scheduleOtpToastClear();
   };
 
   const handleOpenQrModal = (order) => {
@@ -367,12 +380,12 @@ export default function CustomerPickupTab({ currentUser, lockerFilterId = null }
 
     if (order.status === 'PENDING' || order.status === 'PENDING_OPENED') {
       setOtpToast('Kiện hàng chưa được nhân viên nạp vào tủ! Vui lòng chờ sau khi nạp hàng để nhận mã OTP.');
-      setTimeout(() => setOtpToast(null), 4000);
+      scheduleOtpToastClear();
       return;
     }
     if (order.status === 'COMPLETED') {
       setOtpToast('Đơn hàng này đã được nhận thành công trước đó!');
-      setTimeout(() => setOtpToast(null), 4000);
+      scheduleOtpToastClear();
       return;
     }
     // GĐ72 — xét cả hạn lưu kho, không chỉ trạng thái: trong ≤10 phút trước khi tác vụ nền chạy
@@ -402,7 +415,7 @@ export default function CustomerPickupTab({ currentUser, lockerFilterId = null }
 
         if (isSecurityOrBusinessBlock) {
           setOtpToast(errMsg);
-          setTimeout(() => setOtpToast(null), 4000);
+          scheduleOtpToastClear();
           return;
         }
         console.warn('Backend không tìm thấy đơn hoặc đang offline, tạo mã OTP trên local store:', errMsg);
@@ -460,12 +473,12 @@ export default function CustomerPickupTab({ currentUser, lockerFilterId = null }
         setOtpModalOrder(modalSource);
         // Toast chỉ còn để nhắc khách; KHÔNG chứa mã và không phải đường hiển thị chính.
         setOtpToast('Mã OTP đã sẵn sàng — xem mã trong cửa sổ vừa mở.');
-        setTimeout(() => setOtpToast(null), 4000);
+        scheduleOtpToastClear();
       } else {
         // Nhánh LỖI/thất bại: giữ toast (không có mã để mở modal), đúng điều cấm #2.
         await loadOrders();
         setOtpToast('Máy chủ không cấp được mã OTP cho đơn này. Vui lòng thử lại.');
-        setTimeout(() => setOtpToast(null), 4000);
+        scheduleOtpToastClear();
       }
     } catch (err) {
       console.error('Lỗi tạo OTP:', err);
@@ -768,6 +781,10 @@ export default function CustomerPickupTab({ currentUser, lockerFilterId = null }
           .reverse()
           .find((e) => e.type === 'PICKUP_SUCCESS'
             && (!e.lockerId || e.lockerId === lockerId)
+            // T13 (review 2026-11) — chỉ đơn của CHÍNH khách (như nhánh PICKUP_LEFT_BEHIND). Bộ đệm
+            // gắn theo TỦ: thiếu điều kiện này thì khách B lấy hàng là màn của khách A cùng tủ hiện
+            // popup "lấy hàng thành công" với mã đơn của B và bỏ chọn đơn của A. Backend cũng đã lọc.
+            && e.orderId && orders.some((o) => o.orderId === e.orderId)
             && !processedKioskSeqRef.current.has(e.seq));
 
         if (pickDone) {

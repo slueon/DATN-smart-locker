@@ -75,9 +75,14 @@ public class MqttController {
     @GetMapping("/command-logs")
     public ResponseEntity<ApiResponse<java.util.List<com.ptit.smartlocker.dto.CommandLogDTO>>> getCommandLogs(
             @RequestParam(required = false) String lockerId,
-            @RequestParam(required = false, defaultValue = "50") Integer limit) {
-        java.util.List<com.ptit.smartlocker.dto.CommandLogDTO> logs =
-                mqttService.getCommandHistory(lockerId, limit);
+            @RequestParam(required = false, defaultValue = "50") Integer limit,
+            org.springframework.security.core.Authentication authentication) {
+        // Review 2026-11 — ADMIN xem toàn hệ thống; SHIPPER chỉ xem lệnh của đơn được giao cho mình
+        // (đúng như comment luật ở SecurityConfig; trước đây controller không lọc gì).
+        boolean isAdmin = authentication != null && authentication.getAuthorities().stream()
+                .anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
+        java.util.List<com.ptit.smartlocker.dto.CommandLogDTO> logs = mqttService.getCommandHistory(
+                lockerId, limit, isAdmin ? null : (authentication != null ? authentication.getName() : ""));
         return ResponseEntity.ok(ApiResponse.ok(
                 "Lấy lịch sử mở tủ thành công (" + logs.size() + " bản ghi)", logs));
     }

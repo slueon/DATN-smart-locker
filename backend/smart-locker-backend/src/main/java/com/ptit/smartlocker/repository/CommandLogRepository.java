@@ -29,4 +29,16 @@ public interface CommandLogRepository extends JpaRepository<CommandLog, String> 
             + "WHERE (:lockerId IS NULL OR l.lockerId = :lockerId) "
             + "ORDER BY c.sentAt DESC")
     List<CommandLog> findRecentWithLocker(@Param("lockerId") String lockerId, Pageable pageable);
+
+    /**
+     * Review 2026-11 — như {@link #findRecentWithLocker} nhưng CHỈ lệnh gắn với đơn được giao cho
+     * shipper {@code username}. Lọc trong SQL rồi mới phân trang: lọc sau khi lấy N dòng mới nhất toàn
+     * hệ thống thì shipper có thể thấy 0 dòng dù có lệnh cũ hơn.
+     */
+    @Query("SELECT c FROM CommandLog c LEFT JOIN FETCH c.locker l "
+            + "WHERE (:lockerId IS NULL OR l.lockerId = :lockerId) "
+            + "AND c.orderId IN (SELECT o.orderId FROM Order o WHERE o.assignedShipper.username = :username) "
+            + "ORDER BY c.sentAt DESC")
+    List<CommandLog> findRecentWithLockerForShipper(@Param("lockerId") String lockerId,
+                                                    @Param("username") String username, Pageable pageable);
 }

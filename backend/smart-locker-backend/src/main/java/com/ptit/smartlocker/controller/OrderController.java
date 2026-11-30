@@ -57,9 +57,20 @@ public class OrderController {
                 && !phone.equalsIgnoreCase(nullToEmpty(currentPhone(authentication)))) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).body(ApiResponse.error(DENY_PHONE));
         }
+        // T2 (review 2026-11) — không phải ADMIN thì LUÔN tra theo SĐT của chính mình, kể cả khi bỏ
+        // trống `phone`. Trước đây bỏ trống `phone` là đọc được đơn của bất kỳ ai (SĐT chỉ che 4
+        // số, lộ tủ/ngăn/trạng thái) — bước 2 của chuỗi IDOR request-otp. Đơn không phải của mình
+        // ⇒ `getOrderById` ném AccessDeniedException ⇒ 403.
+        String lookupPhone = phone;
+        if (!isAdmin(authentication)) {
+            lookupPhone = currentPhone(authentication);
+            if (lookupPhone == null || lookupPhone.isBlank()) {
+                return ResponseEntity.status(HttpStatus.FORBIDDEN).body(ApiResponse.error(DENY_PHONE));
+            }
+        }
         // GĐ75 (#12) — bỏ `catch (Exception) → 400`: để GlobalExceptionHandler trả đúng mã
         // (404 không tìm thấy, 403 không có quyền, 409 nghiệp vụ).
-        OrderDTO.OrderResponse order = orderService.getOrderById(orderId, phone);
+        OrderDTO.OrderResponse order = orderService.getOrderById(orderId, lookupPhone);
         return ResponseEntity.ok(ApiResponse.ok(order));
     }
 

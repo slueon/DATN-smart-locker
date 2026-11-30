@@ -28,7 +28,7 @@ public class AuthController {
             AuthDTO.UserResponse user = authService.login(request);
             return ResponseEntity.ok(ApiResponse.ok("Đăng nhập thành công!", user));
         } catch (Exception e) {
-            return ResponseEntity.badRequest().body(ApiResponse.error(e.getMessage()));
+            return ResponseEntity.badRequest().body(ApiResponse.error(com.ptit.smartlocker.config.GlobalExceptionHandler.thongDiepAnToan(e)));
         }
     }
 
@@ -39,7 +39,7 @@ public class AuthController {
             AuthDTO.UserResponse user = authService.replaceActiveSession(request);
             return ResponseEntity.ok(ApiResponse.ok("Đăng nhập thành công trên phiên mới.", user));
         } catch (Exception e) {
-            return ResponseEntity.badRequest().body(ApiResponse.error(e.getMessage()));
+            return ResponseEntity.badRequest().body(ApiResponse.error(com.ptit.smartlocker.config.GlobalExceptionHandler.thongDiepAnToan(e)));
         }
     }
 
@@ -50,7 +50,7 @@ public class AuthController {
             return ResponseEntity.ok(ApiResponse.ok(
                     "Đăng xuất thành công. Đã thu hồi " + deletedSessions + " phiên.", deletedSessions));
         } catch (Exception e) {
-            return ResponseEntity.badRequest().body(ApiResponse.error(e.getMessage()));
+            return ResponseEntity.badRequest().body(ApiResponse.error(com.ptit.smartlocker.config.GlobalExceptionHandler.thongDiepAnToan(e)));
         }
     }
 
@@ -64,7 +64,7 @@ public class AuthController {
             AuthDTO.UserResponse user = authService.createAccountByAdmin(request);
             return ResponseEntity.ok(ApiResponse.ok("Quản trị viên cấp tài khoản thành công!", user));
         } catch (Exception e) {
-            return ResponseEntity.badRequest().body(ApiResponse.error(e.getMessage()));
+            return ResponseEntity.badRequest().body(ApiResponse.error(com.ptit.smartlocker.config.GlobalExceptionHandler.thongDiepAnToan(e)));
         }
     }
 
@@ -90,7 +90,7 @@ public class AuthController {
                     userId, request.getRole(), authentication.getName());
             return ResponseEntity.ok(ApiResponse.ok("Cập nhật vai trò thành công.", user));
         } catch (Exception e) {
-            return ResponseEntity.badRequest().body(ApiResponse.error(e.getMessage()));
+            return ResponseEntity.badRequest().body(ApiResponse.error(com.ptit.smartlocker.config.GlobalExceptionHandler.thongDiepAnToan(e)));
         }
     }
 
@@ -102,7 +102,7 @@ public class AuthController {
             authService.deleteUser(userId, authentication.getName());
             return ResponseEntity.ok(ApiResponse.ok("Xóa tài khoản thành công.", null));
         } catch (Exception e) {
-            return ResponseEntity.badRequest().body(ApiResponse.error(e.getMessage()));
+            return ResponseEntity.badRequest().body(ApiResponse.error(com.ptit.smartlocker.config.GlobalExceptionHandler.thongDiepAnToan(e)));
         }
     }
 }

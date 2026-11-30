@@ -55,7 +55,7 @@ public class ShipperController {
             boolean isValid = shipperService.verifyDynamicToken(request.getLockerId(), request.getDynamicToken());
             return ResponseEntity.ok(ApiResponse.ok("Xác thực Shipper thành công! Vui lòng quét kiện hàng.", isValid));
         } catch (Exception e) {
-            return ResponseEntity.badRequest().body(ApiResponse.error(e.getMessage()));
+            return ResponseEntity.badRequest().body(ApiResponse.error(com.ptit.smartlocker.config.GlobalExceptionHandler.thongDiepAnToan(e)));
         }
     }
 
@@ -136,9 +136,9 @@ public class ShipperController {
                     "Đặt trước ngăn " + response.getCompartmentIndex() + " cho đơn " + orderId + " thành công!",
                     response));
         } catch (IllegalArgumentException e) {
-            return ResponseEntity.badRequest().body(ApiResponse.error(e.getMessage()));
+            return ResponseEntity.badRequest().body(ApiResponse.error(com.ptit.smartlocker.config.GlobalExceptionHandler.thongDiepAnToan(e)));
         } catch (Exception e) {
-            return ResponseEntity.badRequest().body(ApiResponse.error(e.getMessage()));
+            return ResponseEntity.badRequest().body(ApiResponse.error(com.ptit.smartlocker.config.GlobalExceptionHandler.thongDiepAnToan(e)));
         }
     }
 
@@ -153,9 +153,9 @@ public class ShipperController {
             return ResponseEntity.ok(ApiResponse.ok(
                     "Đã huỷ đặt trước cho đơn " + orderId + " và nhả ngăn về trống.", null));
         } catch (IllegalArgumentException e) {
-            return ResponseEntity.badRequest().body(ApiResponse.error(e.getMessage()));
+            return ResponseEntity.badRequest().body(ApiResponse.error(com.ptit.smartlocker.config.GlobalExceptionHandler.thongDiepAnToan(e)));
         } catch (Exception e) {
-            return ResponseEntity.badRequest().body(ApiResponse.error(e.getMessage()));
+            return ResponseEntity.badRequest().body(ApiResponse.error(com.ptit.smartlocker.config.GlobalExceptionHandler.thongDiepAnToan(e)));
         }
     }
 

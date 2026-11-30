@@ -151,6 +151,73 @@ public class ShipperService {
     private static final LocalDateTime PERPETUAL_EXPIRY = LocalDateTime.of(9999, 12, 31, 23, 59, 59);
 
     /**
+     * T10 (review 2026-11) — thời lượng PHIÊN sau khi shipper quét QR tại tủ. Mã QR vẫn cố định và
+     * không hết hạn (GĐ15/GĐ33, user đã chấp nhận); chỉ phiên "đã xác thực" là có hạn. Trước đây
+     * phiên kéo dài tới năm 9999: quét một lần là tủ đó coi như mở cho shipper mãi mãi.
+     */
+    @org.springframework.beans.factory.annotation.Value("${app.shipper.session-minutes:30}")
+    private long shipperSessionMinutes = 30;
+
+    /**
+     * T10 — phiên của {@code token} phải còn hạn và được xác thực tại ĐÚNG tủ {@code lockerId}.
+     * Trước đây nạp/thu hồi qua API chỉ kiểm {@code isVerified}: token quét ở tủ A mở được ngăn tủ B.
+     */
+    private void kiemPhienTaiTu(ShipperIdentityToken token, String lockerId, boolean kiemHan) {
+        if (kiemHan && !phienConHan(token, LocalDateTime.now())) {
+            throw new com.ptit.smartlocker.exception.BusinessException(
+                    "Phiên xác thực shipper đã hết hạn. Vui lòng bấm \"Xác minh danh tính\" và quét lại QR tại tủ.");
+        }
+        if (lockerId == null || token.getLockerId() == null || !token.getLockerId().equalsIgnoreCase(lockerId)) {
+            throw new org.springframework.security.access.AccessDeniedException(
+                    "Mã QR shipper được xác thực ở tủ khác, không dùng được cho tủ " + lockerId
+                            + ". Vui lòng bấm \"Xác minh danh tính\" và quét lại QR tại tủ này.");
+        }
+    }
+
+    /**
+     * T10 — phiên đã xác thực còn hạn: {@code now < expiredAt ≤ now + thời lượng phiên}. Vế sau loại
+     * phiên xác thực TRƯỚC bản sửa này, vẫn mang hạn năm 9999 trong DB (không cần migration dữ liệu).
+     */
+    private boolean phienConHan(ShipperIdentityToken token, LocalDateTime now) {
+        LocalDateTime han = token.getExpiredAt();
+        return han != null && han.isAfter(now) && !han.isAfter(now.plusMinutes(shipperSessionMinutes).plusMinutes(1));
+    }
+
+    /**
+     * Review 2026-11 — cửa ngăn vừa mở: đơn PENDING → PENDING_OPENED, trong transaction có khoá dòng.
+     * Đơn đã đổi trạng thái (ví dụ web vừa chốt DEPOSITED) thì không làm gì.
+     *
+     * @param directSessionMinutes hạn phiên nạp trực tiếp (đơn không đặt trước), tính từ lúc mở cửa
+     * @return {@code true} nếu đã mở phiên
+     */
+    @Transactional
+    public boolean moPhienNapKhiMoCua(String orderId, long directSessionMinutes) {
+        Order order = orderRepository.findByIdForUpdate(orderId).orElse(null);
+        if (order == null || !"PENDING".equalsIgnoreCase(order.getStatus())) {
+            return false;
+        }
+        order.setStatus("PENDING_OPENED");
+        // Phiên nạp trực tiếp (không đặt trước): hạn phiên tính từ LÚC MỞ CỬA, không phải lúc tạo đơn.
+        // Đơn đặt trước giữ nguyên hạn riêng của nó.
+        if (order.getShipperReservedAt() == null) {
+            order.setReserveExpiresAt(LocalDateTime.now().plusMinutes(directSessionMinutes));
+        }
+        orderRepository.save(order);
+        return true;
+    }
+
+    /** T10 — có phiên còn hạn của ĐÚNG shipper {@code shipperUsername} tại tủ {@code lockerId} không. */
+    @Transactional(readOnly = true)
+    public boolean hasVerifiedTokenOfShipperAtLocker(String lockerId, String shipperUsername, LocalDateTime now) {
+        if (lockerId == null || shipperUsername == null) {
+            return false;
+        }
+        return tokenRepository.findActiveVerifiedTokensForLocker(lockerId, now).stream()
+                .filter(t -> phienConHan(t, now))
+                .anyMatch(t -> shipperUsername.equalsIgnoreCase(t.getShipperId()));
+    }
+
+    /**
      * GĐ72 — LUẬT DUY NHẤT cho hạn lưu kho: hết 24h00 ngày hôm sau ngày nạp (23:59:59.999…).
      *
      * <p>Trước GĐ72 mỗi đường nạp tự tính: nạp qua web/cảm biến đóng cửa dùng luật này, còn nhánh
@@ -254,6 +321,9 @@ public class ShipperService {
         // Ghi lại TỦ đã quét mã. Thiếu bước này thì token xác thực ở tủ A
         // vẫn dùng được để mở cửa tủ B (lỗi cross-locker).
         token.setLockerId(lockerId);
+        // T10 — phiên có hạn kể từ lúc quét. Bấm "lấy QR" lần sau (`generateDynamicToken`) mở phiên
+        // mới như cũ; mã QR không đổi.
+        token.setExpiredAt(LocalDateTime.now().plusMinutes(shipperSessionMinutes));
         tokenRepository.save(token);
         return true;
     }
@@ -282,7 +352,8 @@ public class ShipperService {
         if (lockerId == null || lockerId.isBlank()) {
             return false;
         }
-        return !tokenRepository.findActiveVerifiedTokensForLocker(lockerId, now).isEmpty();
+        return tokenRepository.findActiveVerifiedTokensForLocker(lockerId, now).stream()
+                .anyMatch(t -> phienConHan(t, now));
     }
 
     /**
@@ -334,6 +405,7 @@ public class ShipperService {
         if (order.getLocker() == null || !order.getLocker().getLockerId().equals(request.getLockerId())) {
             throw new RuntimeException("Đơn hàng này không được phân bổ tới tủ: " + request.getLockerId());
         }
+        kiemPhienTaiTu(token, order.getLocker().getLockerId(), true);
 
         // GĐ28 — CHẶN NẠP HÀNG VÀO TỦ ĐANG BẢO TRÌ.
         //
@@ -394,11 +466,13 @@ public class ShipperService {
             // Tự động tìm ngăn tủ còn EMPTY tại trạm để nạp hàng nếu lúc đặt chưa gán.
             // GĐ28 — ghi rõ: `EMPTY` tự loại `OUT_OF_SERVICE`/`OCCUPIED`/`RESERVED` nên nhánh này
             // không thể chọn nhầm ngăn đang bảo trì; nhánh dưới mới là chỗ cần kiểm tay.
-            List<Compartment> empties = compartmentRepository.findByLocker_LockerIdAndStatus(request.getLockerId(), "EMPTY");
-            if (empties.isEmpty()) {
-                throw new RuntimeException("Tủ " + request.getLockerId() + " hiện tại không còn ngăn trống để nạp hàng!");
-            }
-            compartment = empties.get(0);
+            // T9 (review 2026-11) — khoá ngăn (FOR UPDATE): hai shipper nạp hai đơn khác nhau cùng
+            // lúc từng cùng nhận `empties.get(0)` ⇒ hai đơn một ngăn (khoá đơn không bảo vệ được).
+            // Lọc lại EMPTY sau khi khoá vì luồng kia có thể vừa chiếm ngăn trong lúc chờ.
+            compartment = compartmentRepository.findWithLockByLockerIdAndStatus(request.getLockerId(), "EMPTY")
+                    .stream().filter(c -> "EMPTY".equalsIgnoreCase(c.getStatus())).findFirst()
+                    .orElseThrow(() -> new RuntimeException(
+                            "Tủ " + request.getLockerId() + " hiện tại không còn ngăn trống để nạp hàng!"));
             order.setCompartment(compartment);
         } else if ("OUT_OF_SERVICE".equalsIgnoreCase(compartment.getStatus())) {
             // GĐ28 — ngăn ĐÃ GÁN mà đang bảo trì thì không được đặt hàng vào. Trước đây chỉ kiểm
@@ -776,7 +850,7 @@ public class ShipperService {
             if ("RESERVED".equalsIgnoreCase(target.getStatus())
                     && orderRepository.countOtherActiveOrdersForCompartment(
                             target.getCompartmentId(), order.getOrderId(),
-                            List.of("PENDING", "PENDING_OPENED", "DEPOSITED", "PICKUP_OPENED", "OVERDUE")) > 0) {
+                            Order.HOLDING_COMPARTMENT_STATUSES) > 0) {
                 throw new IllegalArgumentException(
                         "Ngăn " + compartmentIndex + " của tủ " + lockerId
                                 + " đã có đơn khác giữ chỗ. Vui lòng chọn ngăn khác.");
@@ -885,10 +959,20 @@ public class ShipperService {
      * @return {@code true} nếu đã nạp được hàng, {@code false} nếu ngăn được nhả (không có hàng).
      */
     @Transactional
-    public boolean chotPhienNapHang(Order order, Compartment compartment, boolean conHang) {
+    public boolean chotPhienNapHang(Order orderIn, Compartment compartmentIn, boolean conHang) {
+        if (orderIn == null) {
+            return false;
+        }
+        // T9 (review 2026-11) — KHÔNG dùng entity truyền vào: MqttService đọc nó ngoài transaction,
+        // không khoá. Nạp lại có khoá dòng rồi mới kiểm trạng thái; nếu `depositPackage` (web) đã
+        // chốt DEPOSITED trước thì dừng, thay vì merge bản cũ đè đơn về PENDING + ngăn EMPTY.
+        final Order order = orderRepository.findByIdForUpdate(orderIn.getOrderId()).orElse(null);
         if (order == null || !"PENDING_OPENED".equalsIgnoreCase(order.getStatus())) {
             return false;
         }
+        final Compartment compartment = order.getCompartment() != null
+                ? compartmentRepository.findById(order.getCompartment().getCompartmentId()).orElse(compartmentIn)
+                : compartmentIn;
 
         if (conHang) {
             order.setStatus("DEPOSITED");
@@ -988,7 +1072,9 @@ public class ShipperService {
             throw new IllegalArgumentException("Thiếu mã đơn hàng cần huỷ đặt trước!");
         }
 
-        Order order = orderRepository.findByIdWithCompartment(orderId.trim())
+        // T9 (review 2026-11) — khoá dòng như `depositPackage`: nếu không, huỷ đọc PENDING trong khi
+        // nạp vừa commit DEPOSITED, rồi huỷ ghi ngăn EMPTY + flush đơn với trạng thái cũ.
+        Order order = orderRepository.findByIdForUpdate(orderId.trim())
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy đơn hàng: " + orderId));
 
         if (order.getAssignedShipper() == null
@@ -1218,7 +1304,7 @@ public class ShipperService {
      */
     @Transactional
     public void recallOverduePackage(String orderId, String dynamicToken, String currentUsername) {
-        Order order = xacThucVaTimDonThuHoi(orderId, dynamicToken, currentUsername);
+        Order order = xacThucVaTimDonThuHoi(orderId, dynamicToken, currentUsername, false);
 
         order.setStatus("COMPLETED");
         orderRepository.save(order);
@@ -1471,7 +1557,7 @@ public class ShipperService {
      */
     @Transactional
     public boolean openForRecall(String orderId, String dynamicToken, String currentUsername) {
-        Order order = xacThucVaTimDonThuHoi(orderId, dynamicToken, currentUsername);
+        Order order = xacThucVaTimDonThuHoi(orderId, dynamicToken, currentUsername, true);
 
         if (mqttService == null || order.getLocker() == null || order.getCompartment() == null) {
             throw new com.ptit.smartlocker.exception.BusinessException(
@@ -1507,7 +1593,13 @@ public class ShipperService {
      * <p>Câu chữ lỗi giữ NGUYÊN như trước GĐ41 refactor để {@code ShipperRecallAuthTests} (GĐ41) và
      * hai tab shipper nói cùng một ngôn ngữ.
      */
-    private Order xacThucVaTimDonThuHoi(String orderId, String dynamicToken, String currentUsername) {
+    /**
+     * @param kiemHanPhien T10 — {@code true} ở bước MỞ CỬA; {@code false} ở bước CHỐT thu hồi sau khi
+     *                     cửa đã mở (phiên có thể vừa hết hạn trong lúc shipper lấy hàng — chặn lúc đó
+     *                     là kiện đã ra khỏi tủ mà đơn vẫn OVERDUE).
+     */
+    private Order xacThucVaTimDonThuHoi(String orderId, String dynamicToken, String currentUsername,
+                                        boolean kiemHanPhien) {
         // (1)(2)(3) — cùng thứ tự và cùng câu chữ với `depositPackage`.
         if (dynamicToken == null || dynamicToken.isBlank()) {
             throw new RuntimeException("Vui lòng quét mã QR xác thực danh tính Shipper trước khi gửi hàng!");
@@ -1550,6 +1642,9 @@ public class ShipperService {
                 || !currentUsername.equalsIgnoreCase(assignedShipper.getUsername())) {
             throw new org.springframework.security.access.AccessDeniedException(
                     "Đơn hàng này chưa được phân công cho tài khoản shipper đang đăng nhập.");
+        }
+        if (order.getLocker() != null) {
+            kiemPhienTaiTu(token, order.getLocker().getLockerId(), kiemHanPhien);
         }
 
         return order;

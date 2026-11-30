@@ -151,6 +151,10 @@ public class SecurityConfig {
                 // Phải đặt TRƯỚC luật "/api/mqtt/recent-logs, security-status" bên dưới để không
                 // bị luật chung `.authenticated()` nuốt mất (matcher khớp theo thứ tự khai báo).
                 .requestMatchers(HttpMethod.GET, "/api/mqtt/command-logs").hasAnyRole("ADMIN", "SHIPPER")
+                // T3 (review 2026-11) — nhật ký MQTT thô chỉ cho ADMIN. Trước đây mọi vai trò (kể cả
+                // CUSTOMER) đọc được, gồm cả mã QR shipper cố định ⇒ khách giả danh shipper ở tủ.
+                // Web hiện không còn gọi endpoint này (IoTDock đã gỡ, xem App.jsx).
+                .requestMatchers(HttpMethod.GET, "/api/mqtt/recent-logs").hasRole("ADMIN")
                 .requestMatchers(HttpMethod.POST, "/api/mqtt/command", "/api/mqtt/retained-state/**").hasRole("ADMIN")
                 .requestMatchers(HttpMethod.POST, "/api/lockers/*/compartments/*/unlock").hasRole("ADMIN")
                 // GĐ10 — bảo trì tủ/ngăn. BẮT BUỘC đặt ở đây, TRƯỚC luật
@@ -169,7 +173,7 @@ public class SecurityConfig {
                 // --- Đã đăng nhập (mọi vai trò): bản đồ + telemetry dock (IoTDock poll 6s/lần) ---
                 .requestMatchers(HttpMethod.GET, "/api/lockers/**").authenticated()
                 .requestMatchers(HttpMethod.GET, "/api/orders/**").authenticated()
-                .requestMatchers(HttpMethod.GET, "/api/mqtt/recent-logs", "/api/mqtt/security-status").authenticated()
+                .requestMatchers(HttpMethod.GET, "/api/mqtt/security-status").authenticated()
 
                 // --- Nghiệp vụ khách hàng & tạo đơn ---
                 // GĐ11 — khách KHÔNG còn checkout: mô hình mới là khách chỉ NHẬN hàng, shipper

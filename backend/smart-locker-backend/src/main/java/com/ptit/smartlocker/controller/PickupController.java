@@ -3,10 +3,19 @@ package com.ptit.smartlocker.controller;
 import com.ptit.smartlocker.dto.ApiResponse;
 import com.ptit.smartlocker.dto.KioskEventDTO;
 import com.ptit.smartlocker.dto.PickupDTO;
+import com.ptit.smartlocker.entity.Order;
+import com.ptit.smartlocker.entity.User;
+import com.ptit.smartlocker.repository.OrderRepository;
+import com.ptit.smartlocker.repository.UserRepository;
 import com.ptit.smartlocker.service.KioskEventService;
 import com.ptit.smartlocker.service.PickupService;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
+
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @RestController
 @RequestMapping("/api/pickup")
@@ -14,10 +23,15 @@ public class PickupController {
 
     private final PickupService pickupService;
     private final KioskEventService kioskEventService;
+    private final UserRepository userRepository;
+    private final OrderRepository orderRepository;
 
-    public PickupController(PickupService pickupService, KioskEventService kioskEventService) {
+    public PickupController(PickupService pickupService, KioskEventService kioskEventService,
+                            UserRepository userRepository, OrderRepository orderRepository) {
         this.pickupService = pickupService;
         this.kioskEventService = kioskEventService;
+        this.userRepository = userRepository;
+        this.orderRepository = orderRepository;
     }
 
     /**
@@ -29,21 +43,43 @@ public class PickupController {
      */
     @PostMapping("/verify")
     public ResponseEntity<ApiResponse<PickupDTO.PickupResponse>> verifyPickup(
-            @RequestBody PickupDTO.VerifyCredentialRequest request) {
-        PickupDTO.PickupResponse response = pickupService.verifyAndPickup(request);
+            @RequestBody PickupDTO.VerifyCredentialRequest request,
+            Authentication authentication) {
+        // T1 — chỉ mở được ngăn của đơn mang SĐT của chính người đăng nhập.
+        PickupDTO.PickupResponse response = pickupService.verifyAndPickup(request, requireOwnerPhone(authentication));
         return ResponseEntity.ok(ApiResponse.ok(response.getMessage(), response));
     }
 
     /**
-     * Khách hàng yêu cầu tạo mã OTP mới (Hiệu lực 5 phút)
-     * Hỗ trợ kiểm tra số điện thoại khách hàng (Chống IDOR)
+     * Khách hàng yêu cầu tạo mã OTP mới (hiệu lực 5 phút).
+     *
+     * <p>T1 (review 2026-11) — chủ đơn = SĐT trong <b>tài khoản đang đăng nhập</b>, không phải tham
+     * số {@code customerPhone} (client tự gửi gì cũng được). Tham số giữ lại cho tương thích: nếu có
+     * thì phải trùng SĐT tài khoản, khác ⇒ 403. OTP vẫn trả về trong response vì người nhận chắc
+     * chắn là chủ đơn (giống {@code GET /api/orders/{id}?phone=} trả mã cho chủ đơn).
      */
     @PostMapping("/request-otp")
     public ResponseEntity<ApiResponse<String>> requestOtp(
             @RequestParam String orderId,
-            @RequestParam String customerPhone) {
-        String otp = pickupService.generateNewOtp(orderId, customerPhone);
+            @RequestParam(required = false) String customerPhone,
+            Authentication authentication) {
+        String ownerPhone = requireOwnerPhone(authentication);
+        if (customerPhone != null && !customerPhone.isBlank()
+                && !customerPhone.trim().equalsIgnoreCase(ownerPhone.trim())) {
+            throw new AccessDeniedException("Số điện thoại không khớp với tài khoản đang đăng nhập!");
+        }
+        String otp = pickupService.generateNewOtp(orderId, ownerPhone);
         return ResponseEntity.ok(ApiResponse.ok("Tạo mã OTP thành công (hiệu lực 5 phút)!", otp));
+    }
+
+    /** SĐT của người đang đăng nhập; tài khoản không có SĐT thì không thể là chủ đơn nào ⇒ 403. */
+    private String requireOwnerPhone(Authentication authentication) {
+        String phone = authentication == null || authentication.getName() == null ? null
+                : userRepository.findByUsername(authentication.getName()).map(User::getPhone).orElse(null);
+        if (phone == null || phone.isBlank()) {
+            throw new AccessDeniedException("Tài khoản chưa có số điện thoại nên không thể nhận hàng!");
+        }
+        return phone;
     }
 
     /**
@@ -67,10 +103,19 @@ public class PickupController {
     @GetMapping("/kiosk-events")
     public ResponseEntity<ApiResponse<KioskEventDTO>> getKioskEvents(
             @RequestParam(required = false) String lockerId,
-            @RequestParam(required = false) Long after) {
+            @RequestParam(required = false) Long after,
+            Authentication authentication) {
+        // T2 — chỉ sự kiện của đơn thuộc chính khách (xem KioskEventService#sinceForCustomer).
+        // Web poll 1,5 giây/lần: chỉ tra đơn của khách khi thật sự có sự kiện gắn đơn.
+        String ownerPhone = requireOwnerPhone(authentication);
+        boolean coSuKienGanDon = kioskEventService.since(lockerId, after).stream()
+                .anyMatch(e -> e.getOrderId() != null);
+        Set<String> ownOrderIds = !coSuKienGanDon ? Set.of()
+                : orderRepository.findByCustomerPhone(ownerPhone).stream()
+                        .map(Order::getOrderId).collect(Collectors.toSet());
         KioskEventDTO payload = KioskEventDTO.builder()
                 .latestSeq(kioskEventService.latestSeq())
-                .events(kioskEventService.since(lockerId, after))
+                .events(kioskEventService.sinceForCustomer(lockerId, after, ownOrderIds))
                 .build();
         return ResponseEntity.ok(ApiResponse.ok("Lấy sự kiện Kiosk thành công", payload));
     }

@@ -76,6 +76,15 @@ public class PickupService {
     // Bộ nhớ đệm theo dõi số lần nhập sai liên tiếp tại trạm tủ: Map<LockerId, LockerFailureTracker>
     private final Map<String, LockerFailureTracker> lockerFailureMap = new ConcurrentHashMap<>();
 
+    /** T1 — {@code ownerPhone == null} (luồng kiosk) thì không kiểm; ngược lại SĐT đơn phải trùng. */
+    private static boolean laChuDon(PickupCredential credential, String ownerPhone) {
+        if (ownerPhone == null) {
+            return true;
+        }
+        String phone = credential.getOrder() != null ? credential.getOrder().getCustomerPhone() : null;
+        return phone != null && phone.trim().equalsIgnoreCase(ownerPhone.trim());
+    }
+
     private static class LockerFailureTracker {
         int failures = 0;
         LocalDateTime lockoutUntil = null;
@@ -90,6 +99,21 @@ public class PickupService {
     // khi ghi trạng thái đơn/ngăn (mục 5 chỉ chạy khi thành công), nên không giữ lại ghi dở nào.
     @Transactional(noRollbackFor = BusinessException.class)
     public PickupDTO.PickupResponse verifyAndPickup(PickupDTO.VerifyCredentialRequest request) {
+        return verifyAndPickup(request, null);
+    }
+
+    /**
+     * Review 2026-11 (T1) — bản có kiểm CHỦ ĐƠN, dùng cho web khách ({@code POST /api/pickup/verify}).
+     *
+     * <p>{@code ownerPhone} = SĐT trong tài khoản đang đăng nhập (controller lấy từ principal, KHÔNG
+     * lấy từ client). Khác {@code null} thì chỉ chấp nhận mã của đơn có {@code customerPhone} trùng —
+     * nếu không, khách A cầm được OTP của B là mở được ngăn của B.
+     *
+     * <p>{@code null} = luồng kiosk tại tủ ({@code MqttService}): người đứng trước tủ nhập mã, không
+     * có phiên web nên không kiểm chủ đơn (giữ nguyên hành vi cũ).
+     */
+    @Transactional(noRollbackFor = BusinessException.class)
+    public PickupDTO.PickupResponse verifyAndPickup(PickupDTO.VerifyCredentialRequest request, String ownerPhone) {
         String lockerId = request.getLockerId() != null ? request.getLockerId().trim() : "";
         String code = request.getCode() != null ? request.getCode().trim() : "";
 
@@ -98,7 +122,7 @@ public class PickupService {
         }
 
         // 1. Kiểm tra khóa chống tấn công Brute-force cấp trạm tủ
-        LockerFailureTracker tracker = lockerFailureMap.get(lockerId);
+        LockerFailureTracker tracker = lockerFailureMap.get(lockerKey(lockerId));
         if (tracker != null && tracker.lockoutUntil != null && LocalDateTime.now().isBefore(tracker.lockoutUntil)) {
             long remainingSecs = Duration.between(LocalDateTime.now(), tracker.lockoutUntil).getSeconds();
             throw new BusinessException("Trạm tủ đang tạm khóa thao tác nhận đồ do phát hiện nhập sai quá nhiều lần. Vui lòng thử lại sau " 
@@ -117,8 +141,10 @@ public class PickupService {
             credential = credentialRepository.findByOrder_OrderId(request.getOrderId().trim())
                     .orElse(null);
 
+            // T1 — đơn của người khác trả CÙNG thông điệp "không tìm thấy" để không thành kênh dò.
             if (credential == null || credential.getOrder().getLocker() == null ||
-                    !credential.getOrder().getLocker().getLockerId().equalsIgnoreCase(lockerId)) {
+                    !credential.getOrder().getLocker().getLockerId().equalsIgnoreCase(lockerId)
+                    || !laChuDon(credential, ownerPhone)) {
                 recordLockerFailure(lockerId);
                 throw new ResourceNotFoundException("Không tìm thấy đơn hàng tại trạm tủ này!");
             }
@@ -161,13 +187,15 @@ public class PickupService {
             // Không truyền orderId: Tra cứu trực tiếp theo mã OTP hoặc QR của tủ
             if (isOtpMethod) {
                 List<PickupCredential> list = credentialRepository.findValidByLockerAndOtp(lockerId, code);
-                credential = list.stream().filter(c -> conHieuLuc(c, true)).findFirst().orElse(null);
+                credential = list.stream().filter(c -> conHieuLuc(c, true))
+                        .filter(c -> laChuDon(c, ownerPhone)).findFirst().orElse(null);
             } else {
                 // Chỉ tra cứu khớp CHÍNH XÁC qrToken trong CSDL.
                 // Đã bỏ toàn bộ nhánh "đoán" mã từ orderId (bỏ tiền tố "PKUP-", bỏ hậu tố "-T",
                 // không tra ngược theo orderId) vì đó chính là đường vòng bỏ qua mã bí mật.
                 List<PickupCredential> list = credentialRepository.findValidByLockerAndQr(lockerId, code);
-                credential = list.stream().filter(c -> conHieuLuc(c, false)).findFirst().orElse(null);
+                credential = list.stream().filter(c -> conHieuLuc(c, false))
+                        .filter(c -> laChuDon(c, ownerPhone)).findFirst().orElse(null);
             }
 
             if (credential == null) {
@@ -235,7 +263,11 @@ public class PickupService {
         credential.setUsedAt(LocalDateTime.now());
         credentialRepository.save(credential);
 
-        clearLockerFailure(lockerId);
+        // T11 (review 2026-11) — chỉ xoá bộ đếm khi MỞ PHIÊN MỚI. Mở lại đơn đang PICKUP_OPENED của
+        // chính mình không được xoá: kẻ dò mã có một đơn như vậy là reset được bộ đếm giữa các đợt thử.
+        if (!dangMoNhan) {
+            clearLockerFailure(lockerId);
+        }
 
         // `dangMoNhan` = đang mở lại bằng chính mã cũ ⇒ giữ nguyên phiên, chỉ gia hạn `usedAt`.
         if (!dangMoNhan) {
@@ -303,10 +335,20 @@ public class PickupService {
      *         DEPOSITED) hoặc không có đơn nào đang mở phiên.
      */
     @Transactional
-    public boolean chotPhienLayHang(Order order, Compartment compartment, boolean conHang) {
+    public boolean chotPhienLayHang(Order orderIn, Compartment compartmentIn, boolean conHang) {
+        if (orderIn == null) {
+            return false;
+        }
+        // Review 2026-11 — như T9 (`chotPhienNapHang`): KHÔNG dùng entity truyền vào (MqttService đọc
+        // ngoài transaction, không khoá). Nạp lại có khoá dòng rồi mới kiểm trạng thái, để không merge
+        // bản cũ đè lên thay đổi mà luồng khác (scheduler OVERDUE, API) vừa commit.
+        final Order order = orderRepository.findByIdForUpdate(orderIn.getOrderId()).orElse(null);
         if (order == null || !"PICKUP_OPENED".equalsIgnoreCase(order.getStatus())) {
             return false;
         }
+        final Compartment compartment = order.getCompartment() != null
+                ? compartmentRepository.findById(order.getCompartment().getCompartmentId()).orElse(compartmentIn)
+                : compartmentIn;
 
         credentialRepository.findByOrder_OrderId(order.getOrderId()).ifPresent(cred -> {
             if (!conHang) {
@@ -525,8 +567,26 @@ public class PickupService {
         return otpHan != null && !now.isAfter(otpHan);
     }
 
-    private void recordLockerFailure(String lockerId) {
-        if (lockerId == null || lockerId.isBlank()) return;
+    /**
+     * T11 (review 2026-11) — khoá bộ đếm theo dạng CHUẨN của lockerId. Truy vấn tra mã so khớp không
+     * phân biệt hoa/thường (collation MySQL {@code _ci}), nên dùng chuỗi thô làm khoá là cho kẻ dò mã
+     * hàng trăm bộ đếm riêng chỉ bằng cách đổi hoa/thường.
+     */
+    private static String lockerKey(String lockerId) {
+        return lockerId == null ? null : lockerId.trim().toUpperCase(java.util.Locale.ROOT);
+    }
+
+    /** T11 — trần số trạm theo dõi; quá trần thì dọn các trạm không còn bị khoá (khoá do client tự chọn). */
+    private static final int MAX_TRACKED_LOCKERS = 1000;
+
+    private void recordLockerFailure(String rawLockerId) {
+        if (rawLockerId == null || rawLockerId.isBlank()) return;
+        String lockerId = lockerKey(rawLockerId);
+        if (lockerFailureMap.size() >= MAX_TRACKED_LOCKERS) {
+            LocalDateTime now = LocalDateTime.now();
+            lockerFailureMap.entrySet().removeIf(e -> e.getValue().lockoutUntil == null
+                    || !now.isBefore(e.getValue().lockoutUntil));
+        }
         lockerFailureMap.compute(lockerId, (id, tracker) -> {
             // GĐ75 (#16) — đợt khoá trước đã hết hạn ⇒ đếm lại từ 0. Trước đây `failures` vẫn ≥ 5
             // nên chỉ 1 lần sai sau khi hết khoá là trạm bị khoá tiếp 2 phút.
@@ -546,6 +606,6 @@ public class PickupService {
 
     private void clearLockerFailure(String lockerId) {
         if (lockerId == null) return;
-        lockerFailureMap.remove(lockerId);
+        lockerFailureMap.remove(lockerKey(lockerId));
     }
 }
