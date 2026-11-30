@@ -912,11 +912,43 @@ public class MqttService implements MqttCallbackExtended {
     }
 
     public Map<String, Object> getRecentLogs() {
+        // T3 (review 2026-11) — trước đây `findAll()` cả hai bảng (≈17k dòng/ngày, nguy cơ OOM) và
+        // trả nguyên payload MQTT thô, trong đó có mã QR shipper (mã cố định), OTP, mã QR nhận hàng.
+        // Nay: chỉ RECENT_LOG_LIMIT dòng mới nhất mỗi bảng + che payload chứa mã/SĐT.
+        org.springframework.data.domain.PageRequest page = org.springframework.data.domain.PageRequest.of(0,
+                RECENT_LOG_LIMIT);
         Map<String, Object> result = new HashMap<>();
-        result.put("commands", commandLogRepository.findAll());
-        result.put("events", deviceEventRepository.findAll());
+        result.put("commands", commandLogRepository.findAll(page.withSort(
+                org.springframework.data.domain.Sort.by(org.springframework.data.domain.Sort.Direction.DESC, "sentAt")))
+                .getContent());
+        result.put("events", deviceEventRepository.findAll(page.withSort(
+                org.springframework.data.domain.Sort.by(org.springframework.data.domain.Sort.Direction.DESC, "eventId")))
+                .getContent().stream().map(MqttService::eventForLog).toList());
         result.put("security", getSecurityStatus());
         return result;
+    }
+
+    /** T3 — số dòng tối đa mỗi bảng mà {@code /api/mqtt/recent-logs} trả về. */
+    static final int RECENT_LOG_LIMIT = 200;
+
+    /** T3 — loại sự kiện có payload chứa mã mở tủ / mã shipper / SĐT, hoặc nội dung không rõ. */
+    static final Set<String> MASKED_EVENT_TYPES = Set.of(
+            "HW_MQTT_QR_SHIPPER", "HW_MQTT_QR_RECEIVE", "HW_MQTT_RECEIVE_OTP", "HW_MQTT_RECEIVE_PHONE",
+            "HW_MQTT_UNCLASSIFIED", "HW_MQTT_UNMAPPED");
+
+    static final String MASKED_PAYLOAD = "[đã che — payload chứa mã hoặc thông tin cá nhân]";
+
+    /** T3 — map sự kiện sang dạng hiển thị (không trả entity), che payload nhạy cảm. */
+    private static Map<String, Object> eventForLog(DeviceEvent e) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("eventId", e.getEventId());
+        m.put("lockerId", e.getLocker() != null ? e.getLocker().getLockerId() : null);
+        m.put("compartmentId", e.getCompartmentId());
+        m.put("eventType", e.getEventType());
+        m.put("eventPayload", e.getEventType() != null && MASKED_EVENT_TYPES.contains(e.getEventType())
+                ? MASKED_PAYLOAD : e.getEventPayload());
+        m.put("createdAt", e.getCreatedAt());
+        return m;
     }
 
     /**
@@ -1881,54 +1913,24 @@ public class MqttService implements MqttCallbackExtended {
                         "Nạp hàng thành công ngăn #" + compIndex);
             });
         } else if ("pickup_success".equalsIgnoreCase(status)) {
-            compartmentRepository.findByLocker_LockerIdAndCompIndex(locker.getLockerId(), compIndex).ifPresent(comp -> {
-                // GĐ31a — `pickup_success` chỉ là firmware BÁO ĐÃ MỞ/lấy; KHÔNG đủ để chốt là hàng
-                // đã ra. Chốt thật do `handleCompartmentStatus` làm khi cửa đóng + đọc cảm biến.
-                // Giữ nguyên nhánh cũ cho đơn KHÔNG ở phiên PICKUP_OPENED để không phá luồng cũ.
-                boolean coPhienMoNhan = orderRepository
-                        .findByLockerAndStatusWithCompartment(locker.getLockerId(), "PICKUP_OPENED").stream()
-                        .anyMatch(o -> o.getCompartment() != null
-                                && o.getCompartment().getCompIndex().equals(compIndex));
-
-                if (!coPhienMoNhan) {
-                    comp.setStatus("EMPTY");
-                    comp.setCurrentWeight(0.0);
-                    compartmentRepository.save(comp);
-                }
-
-                List<Order> depositedOrders = orderRepository
-                        .findByLockerAndStatusWithCompartment(locker.getLockerId(), "DEPOSITED");
-                for (Order ord : depositedOrders) {
-                    if (ord.getCompartment() != null && ord.getCompartment().getCompIndex().equals(compIndex)) {
-                        ord.setStatus("COMPLETED");
-                        orderRepository.save(ord);
-                        // GĐ32 — đánh dấu mã đã dùng, khớp với đường API (`chotPhienLayHang`).
-                        // Thiếu bước này thì đơn `COMPLETED` mà `is_used = 0` — dữ liệu mâu thuẫn:
-                        // mã vẫn "còn hiệu lực" trong khi hàng đã ra khỏi tủ.
-                        credentialRepository.findByOrder_OrderId(ord.getOrderId()).ifPresent(cred -> {
-                            cred.setIsUsed(true);
-                            cred.setUsedAt(LocalDateTime.now());
-                            credentialRepository.save(cred);
-                        });
-                        // GĐ32 — BẮN SỰ KIỆN cho web khách tự cập nhật + hiện popup.
-                        //
-                        // Nhánh `deposit_success` ngay trên đã bắn `DEPOSIT_SUCCESS` từ GĐ17, nhưng
-                        // nhánh này trước GĐ32 KHÔNG bắn gì ⇒ web khách không bao giờ biết hàng đã
-                        // ra và phải F5 (đúng lỗi user báo). Đo thật trước khi sửa: đơn `COMPLETED`,
-                        // ngăn `EMPTY`, mà `kiosk-events` trả `events: []`.
-                        //
-                        // `trackingCode` + `orderId` để web đối chiếu đúng đơn, không đoán theo ngăn.
-                        kioskEventService.record(locker.getLockerId(), KioskEventService.PICKUP_SUCCESS,
-                                ord.getOrderId(), ord.getTrackingCode(), compIndex, null,
-                                "Lấy hàng thành công ngăn #" + compIndex);
-                        if (notificationService != null) {
-                            notificationService.pickupSuccess(ord);
-                        }
-                        log.info("Đã chuyển đơn hàng {} sang trạng thái COMPLETED", ord.getOrderId());
-                        break;
-                    }
-                }
-            });
+            // GĐ31a — `pickup_success` chỉ là firmware BÁO ĐÃ MỞ/lấy; KHÔNG đủ để chốt là hàng đã ra.
+            // Chốt thật do `handleCompartmentStatus` làm khi cửa đóng + đọc cảm biến (đơn PICKUP_OPENED).
+            //
+            // T4 (review 2026-11) — ĐÃ BỎ nhánh "di sản" chốt đơn DEPOSITED → COMPLETED + ngăn EMPTY khi
+            // ngăn KHÔNG có phiên PICKUP_OPENED. Mọi luồng lấy hàng hợp lệ (OTP/QR ở tủ hoặc trên web)
+            // đều qua `PickupService.verifyAndPickup` ⇒ đơn đã PICKUP_OPENED trước khi tủ mở cửa. Bản
+            // tin không có phiên là bản tin giả (broker công cộng không xác thực) hoặc lệch trạng thái;
+            // nhánh cũ biến nó thành "hàng đã ra" trong khi hàng còn trong tủ: khách mất quyền lấy,
+            // ngăn bị cấp cho đơn khác. Nay chỉ ghi cảnh báo (bản tin thô đã nằm trong device_events).
+            boolean coPhienMoNhan = orderRepository
+                    .findByLockerAndStatusWithCompartment(locker.getLockerId(), "PICKUP_OPENED").stream()
+                    .anyMatch(o -> o.getCompartment() != null
+                            && o.getCompartment().getCompIndex().equals(compIndex));
+            if (!coPhienMoNhan) {
+                log.warn("pickup_success tại tủ {} ngăn {} nhưng KHÔNG có phiên PICKUP_OPENED — bỏ qua, "
+                        + "không chốt đơn (có thể là bản tin giả hoặc lệch trạng thái)",
+                        locker.getLockerId(), compIndex);
+            }
         } else if ("deposit_cancelled".equalsIgnoreCase(status) && shipperService != null) {
             compartmentRepository.findByLocker_LockerIdAndCompIndex(locker.getLockerId(), compIndex)
                     .ifPresent(comp -> orderRepository

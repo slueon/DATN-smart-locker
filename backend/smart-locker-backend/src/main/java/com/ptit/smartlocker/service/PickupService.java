@@ -76,6 +76,15 @@ public class PickupService {
     // Bộ nhớ đệm theo dõi số lần nhập sai liên tiếp tại trạm tủ: Map<LockerId, LockerFailureTracker>
     private final Map<String, LockerFailureTracker> lockerFailureMap = new ConcurrentHashMap<>();
 
+    /** T1 — {@code ownerPhone == null} (luồng kiosk) thì không kiểm; ngược lại SĐT đơn phải trùng. */
+    private static boolean laChuDon(PickupCredential credential, String ownerPhone) {
+        if (ownerPhone == null) {
+            return true;
+        }
+        String phone = credential.getOrder() != null ? credential.getOrder().getCustomerPhone() : null;
+        return phone != null && phone.trim().equalsIgnoreCase(ownerPhone.trim());
+    }
+
     private static class LockerFailureTracker {
         int failures = 0;
         LocalDateTime lockoutUntil = null;
@@ -90,6 +99,21 @@ public class PickupService {
     // khi ghi trạng thái đơn/ngăn (mục 5 chỉ chạy khi thành công), nên không giữ lại ghi dở nào.
     @Transactional(noRollbackFor = BusinessException.class)
     public PickupDTO.PickupResponse verifyAndPickup(PickupDTO.VerifyCredentialRequest request) {
+        return verifyAndPickup(request, null);
+    }
+
+    /**
+     * Review 2026-11 (T1) — bản có kiểm CHỦ ĐƠN, dùng cho web khách ({@code POST /api/pickup/verify}).
+     *
+     * <p>{@code ownerPhone} = SĐT trong tài khoản đang đăng nhập (controller lấy từ principal, KHÔNG
+     * lấy từ client). Khác {@code null} thì chỉ chấp nhận mã của đơn có {@code customerPhone} trùng —
+     * nếu không, khách A cầm được OTP của B là mở được ngăn của B.
+     *
+     * <p>{@code null} = luồng kiosk tại tủ ({@code MqttService}): người đứng trước tủ nhập mã, không
+     * có phiên web nên không kiểm chủ đơn (giữ nguyên hành vi cũ).
+     */
+    @Transactional(noRollbackFor = BusinessException.class)
+    public PickupDTO.PickupResponse verifyAndPickup(PickupDTO.VerifyCredentialRequest request, String ownerPhone) {
         String lockerId = request.getLockerId() != null ? request.getLockerId().trim() : "";
         String code = request.getCode() != null ? request.getCode().trim() : "";
 
@@ -117,8 +141,10 @@ public class PickupService {
             credential = credentialRepository.findByOrder_OrderId(request.getOrderId().trim())
                     .orElse(null);
 
+            // T1 — đơn của người khác trả CÙNG thông điệp "không tìm thấy" để không thành kênh dò.
             if (credential == null || credential.getOrder().getLocker() == null ||
-                    !credential.getOrder().getLocker().getLockerId().equalsIgnoreCase(lockerId)) {
+                    !credential.getOrder().getLocker().getLockerId().equalsIgnoreCase(lockerId)
+                    || !laChuDon(credential, ownerPhone)) {
                 recordLockerFailure(lockerId);
                 throw new ResourceNotFoundException("Không tìm thấy đơn hàng tại trạm tủ này!");
             }
@@ -161,13 +187,15 @@ public class PickupService {
             // Không truyền orderId: Tra cứu trực tiếp theo mã OTP hoặc QR của tủ
             if (isOtpMethod) {
                 List<PickupCredential> list = credentialRepository.findValidByLockerAndOtp(lockerId, code);
-                credential = list.stream().filter(c -> conHieuLuc(c, true)).findFirst().orElse(null);
+                credential = list.stream().filter(c -> conHieuLuc(c, true))
+                        .filter(c -> laChuDon(c, ownerPhone)).findFirst().orElse(null);
             } else {
                 // Chỉ tra cứu khớp CHÍNH XÁC qrToken trong CSDL.
                 // Đã bỏ toàn bộ nhánh "đoán" mã từ orderId (bỏ tiền tố "PKUP-", bỏ hậu tố "-T",
                 // không tra ngược theo orderId) vì đó chính là đường vòng bỏ qua mã bí mật.
                 List<PickupCredential> list = credentialRepository.findValidByLockerAndQr(lockerId, code);
-                credential = list.stream().filter(c -> conHieuLuc(c, false)).findFirst().orElse(null);
+                credential = list.stream().filter(c -> conHieuLuc(c, false))
+                        .filter(c -> laChuDon(c, ownerPhone)).findFirst().orElse(null);
             }
 
             if (credential == null) {
