@@ -60,6 +60,14 @@ public class PickupService {
     @Lazy
     private MqttService mqttService;
 
+    /** Bộ lập lịch của Spring (có nhờ @EnableScheduling); null ⇒ phát lệnh mở ngay. */
+    @Autowired(required = false)
+    private org.springframework.scheduling.TaskScheduler taskScheduler;
+
+    /** Khoảng cách giữa các lệnh mở khi một mã mở nhiều ngăn (ms). 0 ⇒ phát liền. */
+    @org.springframework.beans.factory.annotation.Value("${pickup.multi-open.delay-ms:1500}")
+    private long multiOpenDelayMs = 1500;
+
     public PickupService(
             PickupCredentialRepository credentialRepository,
             OrderRepository orderRepository,
@@ -306,14 +314,88 @@ public class PickupService {
             mqttService.publishCommand(lockerId, compartment.getCompIndex(), "OPEN_DOOR", "CUSTOMER_PICKUP", order.getOrderId());
         }
 
+        // Mở gộp (user chốt 2026-12-01): MỘT mã hợp lệ mở hết các ngăn của CÙNG khách ở CÙNG tủ.
+        // Mỗi đơn vẫn chốt riêng theo cảm biến ngăn của nó (`chotPhienLayHang` tra theo ngăn).
+        List<Integer> nganMo = new java.util.ArrayList<>();
+        if (compartment != null) {
+            nganMo.add(compartment.getCompIndex());
+        }
+        List<Order> donGop = moGopDonCungKhach(order);
+        for (int i = 0; i < donGop.size(); i++) {
+            Order sib = donGop.get(i);
+            nganMo.add(sib.getCompartment().getCompIndex());
+            phatLenhMoTre(sib, (long) (i + 1) * multiOpenDelayMs);
+        }
+
+        String danhSachNgan = nganMo.isEmpty() ? "N/A"
+                : nganMo.stream().map(String::valueOf).collect(java.util.stream.Collectors.joining(", "));
         return PickupDTO.PickupResponse.builder()
                 .success(true)
-                .message("Xác thực thành công! Ngăn tủ số " + (compartment != null ? compartment.getCompIndex() : "N/A") + " đang được mở.")
+                .message("Xác thực thành công! Ngăn tủ số " + danhSachNgan + " đang được mở.")
                 .orderId(order.getOrderId())
                 .compartmentIndex(compartment != null ? compartment.getCompIndex() : null)
+                .compartments(nganMo)
                 .relayPin(compartment != null ? compartment.getRelayPin() : null)
                 .customerName(order.getCustomerName())
                 .build();
+    }
+
+    /**
+     * Mở gộp — các đơn KHÁC của cùng khách tại cùng tủ được mở theo mã vừa khớp.
+     *
+     * <p>Chống IDOR: chỉ lấy đơn có {@code customerPhone} TRÙNG đơn của mã (mã đã chứng minh chủ),
+     * cùng tủ (truy vấn theo tủ), đang ở {@code DEPOSITED}/{@code PICKUP_OPENED}, có ngăn, có mã
+     * chưa dùng và CHƯA quá hạn lưu kho. Đơn quá hạn/đơn tủ khác/đơn chưa nạp không bao giờ lọt vào.
+     * Đơn {@code DEPOSITED} chuyển sang {@code PICKUP_OPENED}; trạng thái cuối do cảm biến từng ngăn.
+     */
+    private List<Order> moGopDonCungKhach(Order chinh) {
+        if (chinh.getLocker() == null || chinh.getCustomerPhone() == null) {
+            return List.of();
+        }
+        String phone = chinh.getCustomerPhone().trim();
+        String tu = chinh.getLocker().getLockerId();
+        List<Order> ungVien = new java.util.ArrayList<>();
+        ungVien.addAll(orderRepository.findByLockerAndStatusWithCompartment(tu, "DEPOSITED"));
+        ungVien.addAll(orderRepository.findByLockerAndStatusWithCompartment(tu, "PICKUP_OPENED"));
+
+        List<Order> ketQua = new java.util.ArrayList<>();
+        for (Order o : ungVien) {
+            if (o.getOrderId() == null || o.getOrderId().equals(chinh.getOrderId())) continue;
+            if (o.getCustomerPhone() == null || !o.getCustomerPhone().trim().equalsIgnoreCase(phone)) continue;
+            if (o.getCompartment() == null || o.getCompartment().getCompIndex() == null) continue;
+            if (chinh.getCompartment() != null
+                    && o.getCompartment().getCompIndex().equals(chinh.getCompartment().getCompIndex())) continue;
+            PickupCredential c = credentialRepository.findByOrder_OrderId(o.getOrderId()).orElse(null);
+            if (c == null || Boolean.TRUE.equals(c.getIsUsed()) || quaHanLuuKho(c)) continue;
+
+            c.setUsedAt(LocalDateTime.now());
+            credentialRepository.save(c);
+            if ("DEPOSITED".equalsIgnoreCase(o.getStatus())) {
+                o.setStatus("PICKUP_OPENED");
+                orderRepository.save(o);
+            }
+            ketQua.add(o);
+        }
+        ketQua.sort(java.util.Comparator.comparing(o -> o.getCompartment().getCompIndex()));
+        if (!ketQua.isEmpty()) {
+            log.info("Mở gộp tại tủ {}: đơn {} kéo theo {} đơn cùng khách", tu, chinh.getOrderId(),
+                    ketQua.stream().map(Order::getOrderId).toList());
+        }
+        return ketQua;
+    }
+
+    /** Mở lần lượt (user chốt ~1,5 s/ngăn) để 2 solenoid 12V không hút cùng lúc. */
+    private void phatLenhMoTre(Order o, long delayMs) {
+        if (mqttService == null) return;
+        String tu = o.getLocker().getLockerId();
+        int idx = o.getCompartment().getCompIndex();
+        String orderId = o.getOrderId();
+        Runnable phat = () -> mqttService.publishCommand(tu, idx, "OPEN_DOOR", "CUSTOMER_PICKUP", orderId);
+        if (delayMs <= 0 || taskScheduler == null) {
+            phat.run();
+        } else {
+            taskScheduler.schedule(phat, java.time.Instant.now().plusMillis(delayMs));
+        }
     }
 
     /**

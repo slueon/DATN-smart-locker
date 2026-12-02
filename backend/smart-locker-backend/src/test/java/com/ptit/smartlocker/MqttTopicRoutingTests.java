@@ -788,4 +788,37 @@ class MqttTopicRoutingTests {
         assertEquals(cmdTruoc + 1, demCommandLog(),
                 "Nhận bằng QR cũng chỉ được 1 lệnh mở (cùng gốc với ca OTP)");
     }
+
+    // ─────────────────────────────────────────────────────────────
+    // Tủ có hàng của NHIỀU khách: receive/method phải báo đúng khách vừa nhập SĐT ở tủ
+    // ─────────────────────────────────────────────────────────────
+
+    @MockitoSpyBean private com.ptit.smartlocker.service.NotificationService notificationSpy;
+
+    private Order taoDonDaNap(String orderId, String phone) {
+        Order o = taoDonPending(orderId, null);
+        o.setCustomerPhone(phone);
+        o.setStatus("DEPOSITED");
+        return orderRepository.save(o);
+    }
+
+    @Test
+    @DisplayName("receive/method khi tủ có 2 khách: chỉ gửi cho khách vừa nhập SĐT ở tủ")
+    @SuppressWarnings("unchecked")
+    void receiveMethodHaiKhachChiBaoKhachVuaNhapSdt() {
+        taoDonDaNap("ORD-TEST-2K-A", "0900000101");
+        taoDonDaNap("ORD-TEST-2K-B", "0900000102");
+        org.mockito.Mockito.doNothing().when(notificationSpy)
+                .kioskMethodChosen(org.mockito.ArgumentMatchers.anyString(),
+                        org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any());
+
+        publish("ptit/Tu_1/receive/phone", "{\"locker_id\":\"Tu_1\",\"phone\":\"0900000102\"}");
+        publish("ptit/Tu_1/receive/method", "{\"locker_id\":\"Tu_1\",\"method\":\"otp\"}");
+
+        ArgumentCaptor<List<Order>> cap = ArgumentCaptor.forClass(List.class);
+        verify(notificationSpy).kioskMethodChosen(eq(locker.getLockerId()), eq("otp"), cap.capture());
+        List<String> phones = cap.getValue().stream().map(Order::getCustomerPhone).distinct().toList();
+        assertEquals(List.of("0900000102"), phones,
+                "Chỉ đơn của khách vừa nhập SĐT ở tủ được dùng để gửi thông báo");
+    }
 }

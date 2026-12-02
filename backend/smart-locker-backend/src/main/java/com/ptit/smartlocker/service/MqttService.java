@@ -116,6 +116,16 @@ public class MqttService implements MqttCallbackExtended {
     private final Map<String, Long> recentlyPublished = new ConcurrentHashMap<>();
 
     /**
+     * Số điện thoại khách vừa nhập ở màn hình tủ ({@code receive/phone}), theo lockerId.
+     * {@code receive/method} không mang mã đơn; khi tủ có hàng của nhiều khách thì dùng số này để
+     * biết ai đang đứng ở tủ. Hết hạn sau {@link #KIOSK_PHONE_TTL_MS}.
+     */
+    private final Map<String, KioskPhone> kioskPhoneByLocker = new ConcurrentHashMap<>();
+    private static final long KIOSK_PHONE_TTL_MS = 5 * 60 * 1000L;
+
+    private record KioskPhone(String phone, long atMs) {}
+
+    /**
      * GĐ45 — EXECUTOR PUBLISH BẤT ĐỒNG BỘ, <b>ĐÚNG 1 LUỒNG</b>.
      *
      * <p><b>Vì sao cần:</b> `mqttClient.publish(...)` tới `ssl://broker.emqx.io:8883` mất
@@ -1104,12 +1114,20 @@ public class MqttService implements MqttCallbackExtended {
      * shipper đó; đơn chưa giao ai thì giữ luật cũ "có phiên shipper bất kỳ tại tủ".
      */
     private boolean coPhienShipperChoDon(Order order, String lockerId) {
-        String assigned = order != null && order.getAssignedShipper() != null
-                ? order.getAssignedShipper().getUsername() : null;
-        if (assigned == null) {
+        User shipper = order != null ? order.getAssignedShipper() : null;
+        if (shipper == null) {
             return hasActiveShipperVerification(lockerId);
         }
         try {
+            // Callback MQTT chạy NGOÀI transaction: `assignedShipper` là proxy LAZY chưa nạp thì
+            // `getUsername()` ném LazyInitializationException ⇒ handler dừng giữa chừng (không ghi
+            // ORDER_VALID / không mở phiên nạp). Proxy chưa nạp ⇒ tra username bằng truy vấn riêng.
+            String assigned = org.hibernate.Hibernate.isInitialized(shipper)
+                    ? shipper.getUsername()
+                    : orderRepository.findAssignedShipperUsername(order.getOrderId()).orElse(null);
+            if (assigned == null) {
+                return false; // đơn có shipper được giao nhưng không tra được ⇒ không nới thành "ai cũng được"
+            }
             return shipperService.hasVerifiedTokenOfShipperAtLocker(lockerId, assigned, LocalDateTime.now());
         } catch (Exception e) {
             log.warn("Không kiểm được phiên shipper của đơn {}: {}", order.getOrderId(), e.getMessage());
@@ -1471,6 +1489,11 @@ public class MqttService implements MqttCallbackExtended {
         String tuNay = locker.getLockerId();
         long ready = orders.stream().filter(o -> "DEPOSITED".equalsIgnoreCase(o.getStatus())
                 && o.getLocker() != null && tuNay.equalsIgnoreCase(o.getLocker().getLockerId())).count();
+        if (ready > 0) {
+            kioskPhoneByLocker.put(tuNay, new KioskPhone(phone.trim(), System.currentTimeMillis()));
+        } else {
+            kioskPhoneByLocker.remove(tuNay);
+        }
         publishVerified(locker.getLockerId(), "customer", ready > 0 ? String.valueOf(ready) : "0");
     }
 
@@ -1554,9 +1577,17 @@ public class MqttService implements MqttCallbackExtended {
                 null, null, null, null,
                 method);
         // GĐ64a — thông báo máy chủ cho khách có hàng ở tủ này (chỉ khi đúng 1 khách).
+        // Tủ có hàng của nhiều khách ⇒ thu hẹp theo số điện thoại vừa nhập ở tủ (receive/phone).
         if (notificationService != null) {
-            notificationService.kioskMethodChosen(locker.getLockerId(), method,
-                    orderRepository.findByLockerAndStatusWithCompartment(locker.getLockerId(), "DEPOSITED"));
+            List<Order> deposited = orderRepository
+                    .findByLockerAndStatusWithCompartment(locker.getLockerId(), "DEPOSITED");
+            KioskPhone kp = kioskPhoneByLocker.get(locker.getLockerId());
+            if (kp != null && System.currentTimeMillis() - kp.atMs() <= KIOSK_PHONE_TTL_MS && deposited != null) {
+                deposited = deposited.stream()
+                        .filter(o -> o.getCustomerPhone() != null && kp.phone().equals(o.getCustomerPhone().trim()))
+                        .toList();
+            }
+            notificationService.kioskMethodChosen(locker.getLockerId(), method, deposited);
         }
         log.info("Khách chọn cách nhận '{}' tại tủ {} — đã phát sự kiện Kiosk cho web",
                 method, locker.getLockerId());
