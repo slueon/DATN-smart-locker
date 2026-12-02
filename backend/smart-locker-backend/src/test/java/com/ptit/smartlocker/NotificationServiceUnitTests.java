@@ -1,5 +1,6 @@
 package com.ptit.smartlocker;
 
+import com.ptit.smartlocker.entity.Compartment;
 import com.ptit.smartlocker.entity.Notification;
 import com.ptit.smartlocker.entity.Order;
 import com.ptit.smartlocker.entity.User;
@@ -12,6 +13,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.transaction.PlatformTransactionManager;
+
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -116,5 +119,37 @@ class NotificationServiceUnitTests {
         assertEquals("DEPOSIT_LEFT_EMPTY", notification.getValue().getType());
         assertNull(notification.getValue().getRecipientPhone());
         assertEquals("SHIPPER", notification.getValue().getRecipientRole());
+    }
+
+    @Test
+    @DisplayName("Kiosk chọn OTP, 1 khách có 2 đơn cùng tủ ⇒ 1 thông báo bấm được (có orderId), liệt kê ngăn #1, #2")
+    void kioskMethodChosenHaiDonCungKhach() {
+        Order ao = Order.builder().orderId("ORD-30F80288").customerPhone("0911000001")
+                .productName("áo").compartment(Compartment.builder().compIndex(2).build()).build();
+        Order quan = Order.builder().orderId("ORD-0D242566").customerPhone("0911000001")
+                .productName("quần").compartment(Compartment.builder().compIndex(1).build()).build();
+        ArgumentCaptor<Notification> captor = ArgumentCaptor.forClass(Notification.class);
+
+        service.kioskMethodChosen("LOCKER_HN_01", "otp", List.of(ao, quan));
+
+        verify(repo, times(1)).save(captor.capture());
+        Notification n = captor.getValue();
+        assertEquals("KIOSK_METHOD_CHOSEN", n.getType());
+        assertEquals("otp", n.getMethod());
+        assertEquals("0911000001", n.getRecipientPhone());
+        assertEquals("ORD-0D242566", n.getOrderId(), "gắn đơn ở ngăn nhỏ nhất để bấm mở được popup");
+        assertTrue(n.getMessage().contains("#1, #2"), n.getMessage());
+        assertFalse(n.getMessage().contains("#—"), n.getMessage());
+    }
+
+    @Test
+    @DisplayName("Kiosk chọn OTP, 2 khách khác nhau cùng tủ ⇒ không gửi (không đoán người nhận)")
+    void kioskMethodChosenHaiKhachKhongGui() {
+        Order a = Order.builder().orderId("ORD-A").customerPhone("0911000001").build();
+        Order b = Order.builder().orderId("ORD-B").customerPhone("0911000009").build();
+
+        service.kioskMethodChosen("LOCKER_HN_01", "otp", List.of(a, b));
+
+        verify(repo, never()).save(any(Notification.class));
     }
 }

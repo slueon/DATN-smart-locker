@@ -7,6 +7,7 @@ import { store } from '../services/store';
 import { shipperApi, lockerApi } from '../services/api';
 // GĐ40 — suy trạng thái tủ từ `lastHeartbeat` (dùng chung với màn admin, không tự viết ngưỡng mới).
 import { getLockerHealth } from '../utils/lockerHealth';
+import { buocNapTuSuKien } from '../utils/depositProgress';
 import {
   Truck, QrCode, Timer, ShieldCheck, CheckCircle2, AlertTriangle,
   RefreshCw, MapPin, Package, Check, Box, AlertCircle, X,
@@ -1028,15 +1029,8 @@ export default function ShipperTab({ currentUser, onNavigateToRecall }) {
           if (vuaNapXong && (!selectedOrderId || selectedOrderId === vuaNapXong.orderId)) return 6;
           if (depositFailureInfo?.orderId === selectedOrderId) return 2;
           if (!activeOrder) return 1;                       // chưa chọn đơn
-          const eventsForActiveOrder = kioskEvents.filter(
-            (e) => e.orderId === activeOrder.orderId
-          );
-          const co = (loai) => eventsForActiveOrder.some((e) => e.type === loai);
-          if (co('DEPOSIT_SUCCESS')) return 6;              // tủ đã chốt nạp xong: cả 5 tick
-          if (co('COMPARTMENT_SELECTED')) return 5;
-          if (co('ORDER_VALID')) return 4;
-          if (co('SHIPPER_VERIFIED')) return 3;
-          return 2;                                       // đã chọn đơn, chờ quét QR tại tủ
+          // Bước 2..6 suy từ sự kiện tủ — xem `utils/depositProgress.js` (SHIPPER_VERIFIED không gắn đơn).
+          return buocNapTuSuKien(activeOrder.orderId, kioskEvents);
         })()}
       />
 

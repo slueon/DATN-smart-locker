@@ -226,6 +226,14 @@ public interface OrderRepository extends JpaRepository<Order, String> {
             + "WHERE o.status = 'DEPOSITED' AND o.expiryDeadline < :now")
     List<Order> findOverdueOrdersFetchLocker(@Param("now") LocalDateTime now);
 
+    /**
+     * Username shipper được giao của đơn, đọc thẳng bằng truy vấn. Dùng ở callback MQTT (không có
+     * transaction) thay cho {@code order.getAssignedShipper().getUsername()} — quan hệ LAZY, ngoài
+     * session sẽ ném {@code LazyInitializationException}.
+     */
+    @Query("SELECT u.username FROM Order o JOIN o.assignedShipper u WHERE o.orderId = :orderId")
+    java.util.Optional<String> findAssignedShipperUsername(@Param("orderId") String orderId);
+
     @Query("SELECT DISTINCT o FROM Order o "
             + "LEFT JOIN FETCH o.compartment LEFT JOIN FETCH o.locker "
             + "LEFT JOIN FETCH o.assignedShipper "

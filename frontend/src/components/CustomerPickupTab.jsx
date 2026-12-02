@@ -7,6 +7,7 @@ import { pickupApi, orderApi, lockerApi } from '../services/api';
 // GĐ40 — suy trạng thái tủ từ `lastHeartbeat`, dùng chung helper GĐ12 (không tự viết ngưỡng mới).
 import { getLockerHealth } from '../utils/lockerHealth';
 import { nhanMocHan } from '../utils/dateTime';
+import { nganMoGop } from '../utils/pickupGroup';
 import {
   Package, Clock, CheckCircle2, AlertTriangle, QrCode,
   Search, MapPin, X, XCircle, AlertCircle, Timer,
@@ -78,6 +79,22 @@ function CountUp({ value, duration = 500 }) {
   return hienThi;
 }
 
+/** Mở gộp — dòng "Vị trí" trong modal QR/OTP: một mã mở mọi ngăn của khách ở tủ này. */
+function ViTriNganMoGop({ order, orders }) {
+  const ngan = nganMoGop(order, orders);
+  if (ngan.length <= 1) {
+    return <p><strong>Vị trí:</strong> Ngăn #{order?.compartmentIndex}</p>;
+  }
+  return (
+    <>
+      <p><strong>Vị trí:</strong> Ngăn {ngan.map((n) => `#${n}`).join(', ')}</p>
+      <p className="text-[11px] font-semibold text-blue-700" data-testid="multi-open-note">
+        Một mã này mở cả {ngan.length} ngăn chứa đơn của bạn ở tủ này (mở lần lượt).
+      </p>
+    </>
+  );
+}
+
 export default function CustomerPickupTab({ currentUser, lockerFilterId = null }) {
   const [orders, setOrders] = useState([]);
   const [filterStatus, setFilterStatus] = useState('ALL');
@@ -87,6 +104,8 @@ export default function CustomerPickupTab({ currentUser, lockerFilterId = null }
   // Modal QR nhận hàng (mã tĩnh theo đơn, không xoay vòng)
   const [qrModalOrder, setQrModalOrder] = useState(null);
   const [qrToken, setQrToken] = useState('');
+  // Thời điểm mở popup QR — mã chỉ hiển thị 5 phút (giống OTP), hết thì đóng/mở lại popup.
+  const [qrShownAt, setQrShownAt] = useState(null);
 
   // State OTP 5 phút
   const [otpModalOrder, setOtpModalOrder] = useState(null);
@@ -254,7 +273,10 @@ export default function CustomerPickupTab({ currentUser, lockerFilterId = null }
       setOrders(sortNewestFirst(apiOrders));
       setUsingFallback(false);
       if (apiOrders.length > 0 && !selectedOrderId) {
-        setSelectedOrderId(apiOrders[0].orderId);
+        // Mặc định chọn đơn ĐANG CHỜ LẤY (sơ đồ ngăn có chủ thể ngay), không có mới lấy đơn mới nhất.
+        const sorted = sortNewestFirst(apiOrders);
+        const dangCho = sorted.find((o) => o.status === 'DEPOSITED' || o.status === 'PICKUP_OPENED');
+        setSelectedOrderId((dangCho || sorted[0]).orderId);
       }
     } catch (err) {
       // GĐ13 — fallback có kiểm soát, theo mẫu `usingMockData` của ShipperTab.
@@ -312,12 +334,11 @@ export default function CustomerPickupTab({ currentUser, lockerFilterId = null }
     loadRealQrToken(order);
   };
 
-  // W2: KHÔNG còn đồng hồ đếm 60 giây cho mã QR.
-  // Mã QR lấy từ server là mã TĨNH của đơn (không xoay vòng), nên đếm ngược 60s sẽ
-  // khiến khách tưởng mã sắp hết hạn và bỏ đi. Hạn thật của đơn (expiryDeadline) đã
-  // được hiển thị riêng ở phần thông tin đơn. Ở đây chỉ cần nạp lại mã khi mở modal.
+  // Mã QR hiển thị 5 phút kể từ lúc mở popup (giống OTP). Đây là hạn HIỂN THỊ trên web; mã
+  // trên server vẫn là mã tĩnh của đơn. Hết 5 phút thì ẩn mã, khách đóng và mở lại popup.
   useEffect(() => {
     if (!qrModalOrder) return;
+    setQrShownAt(Date.now());
     // Nạp lại mã mỗi lần mở modal để phản ánh trạng thái mới nhất từ server.
     loadRealQrToken(qrModalOrder);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -532,17 +553,18 @@ export default function CustomerPickupTab({ currentUser, lockerFilterId = null }
     ? donDangCho.filter((o) => o.lockerId === lockerFilterId)
     : donDangCho;
 
+  // Đơn khách BẤM luôn thắng (đơn chờ hoặc đơn lịch sử); chỉ khi chưa chọn gì mới rơi về đơn chờ đầu.
   const selectedOrder = donDangChoTheoTu.find((o) => o.orderId === selectedOrderId)
-    || donDangChoTheoTu[0]
     || filteredOrders.find((o) => o.orderId === selectedOrderId && (!lockerFilterId || o.lockerId === lockerFilterId))
+    || donDangChoTheoTu[0]
     || filteredOrders.find((o) => !lockerFilterId || o.lockerId === lockerFilterId)
     || null;
 
   /**
-   * GĐ49b — đơn dùng cho KHỐI TRUNG TÂM + SƠ ĐỒ TỦ: ưu tiên đơn đang chờ, nếu không có thì đơn
-   * đang chọn trong lịch sử. Nhờ vậy sơ đồ tủ luôn có chủ thể ngay màn đầu, không phải cuộn.
+   * Đơn dùng cho SƠ ĐỒ TỦ = đúng đơn đang chọn. Trước đây là `donDangChoTheoTu[0] || selectedOrder`
+   * nên 2 đơn cùng tủ (ngăn #1, #2) bấm đơn nào sơ đồ cũng chỉ hiện ngăn của đơn chờ đầu tiên.
    */
-  const donTrungTam = donDangChoTheoTu[0] || selectedOrder || null;
+  const donTrungTam = selectedOrder;
 
   /**
    * GĐ65c — SƠ ĐỒ NGĂN CỦA KHÁCH: chỉ hiện khi khách ĐANG ĐI LẤY HÀNG, và chỉ ĐÚNG ngăn của mình.
@@ -585,7 +607,10 @@ export default function CustomerPickupTab({ currentUser, lockerFilterId = null }
   // trị đó KHÔNG đổi nên effect không chạy lại, `compartmentSensor` giữ `status='EMPTY'`,
   // `weight=0` ⇒ sơ đồ đứng yên ở "Ngăn Trống". Ngoài ra `LockerCabinetVisualizer` chưa từng nhận
   // `status` của ngăn (xem chỗ truyền prop bên dưới) nên nhãn không có đường nào đúng.
+  const camBienReqRef = useRef(0);
   const docCamBien = useCallback(async (lockerId, compIndex) => {
+    // Đổi đơn khi request cũ chưa về ⇒ bỏ kết quả cũ, không vẽ ngăn của tủ/đơn trước đó.
+    const reqId = ++camBienReqRef.current;
     if (!lockerId || compIndex == null) {
       setCompartmentSensor(null);
       setCompartmentsDayDu(null);
@@ -593,6 +618,7 @@ export default function CustomerPickupTab({ currentUser, lockerFilterId = null }
     }
     try {
       const res = await lockerApi.getCompartments(lockerId);
+      if (reqId !== camBienReqRef.current) return;
       const list = res?.data?.data || [];
       // GĐ39 — GIỮ CẢ DANH SÁCH: đơn CHƯA nạp phải hiện đủ 2 ngăn (user chốt). Trước đây chỉ
       // `find` đúng ngăn của đơn nên sơ đồ chỉ vẽ 1 ngăn dù tủ có 2.
@@ -609,6 +635,7 @@ export default function CustomerPickupTab({ currentUser, lockerFilterId = null }
       setCompartmentSensor(comp || null);
     } catch {
       // mất mạng thì để trống, không bịa số (điều cấm #2)
+      if (reqId !== camBienReqRef.current) return;
       setCompartmentSensor(null);
       setCompartmentsDayDu(null);
     }
@@ -1076,11 +1103,26 @@ export default function CustomerPickupTab({ currentUser, lockerFilterId = null }
             <div className="space-y-3">
               {donDangChoTheoTu.map((ord) => {
                 const conHan = calculateRemainingTime(ord.expiryDeadline, ord.depositedAt);
+                const isSelected = selectedOrder?.orderId === ord.orderId;
                 return (
                   <div
                     key={ord.orderId}
                     data-testid={`waiting-order-${ord.orderId}`}
-                    className="bg-white border-2 border-blue-200 rounded-xl p-4 shadow-sm space-y-3"
+                    role="button"
+                    tabIndex={0}
+                    aria-pressed={isSelected}
+                    onClick={() => setSelectedOrderId(ord.orderId)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setSelectedOrderId(ord.orderId);
+                      }
+                    }}
+                    className={`bg-white border-2 rounded-xl p-4 space-y-3 cursor-pointer transition-all ${
+                      isSelected
+                        ? 'border-blue-600 ring-2 ring-blue-500/30 shadow-lg shadow-blue-500/15'
+                        : 'border-slate-200 hover:border-blue-300 shadow-sm'
+                    }`}
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
@@ -1128,7 +1170,7 @@ export default function CustomerPickupTab({ currentUser, lockerFilterId = null }
                             còn {formatSeconds(st.remainingSeconds)}
                           </span>
                           <button
-                            onClick={() => setOtpModalOrder(ord)}
+                            onClick={(e) => { e.stopPropagation(); setSelectedOrderId(ord.orderId); setOtpModalOrder(ord); }}
                             className="text-[11px] font-bold text-blue-700 hover:underline cursor-pointer"
                           >
                             Phóng to
@@ -1494,8 +1536,13 @@ export default function CustomerPickupTab({ currentUser, lockerFilterId = null }
       </div>
       </section>
 
-      {/* QR Modal — mã tĩnh theo đơn, không đếm ngược */}
-      {qrModalOrder && (
+      {/* QR Modal — hiển thị 5 phút (giống OTP) */}
+      {qrModalOrder && (() => {
+        const QR_TOTAL_SECONDS = 300;
+        const qrSecondsLeft = qrShownAt
+          ? Math.max(0, QR_TOTAL_SECONDS - Math.floor((nowTime - qrShownAt) / 1000))
+          : QR_TOTAL_SECONDS;
+        return (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/30 backdrop-blur-xl p-4 animate-in fade-in duration-200">
           <div className="liquid-glass-card rounded-[28px] max-w-sm w-full p-6 text-center shadow-2xl relative border border-white/90 animate-in zoom-in-95 duration-200">
             <button
@@ -1514,9 +1561,25 @@ export default function CustomerPickupTab({ currentUser, lockerFilterId = null }
               Mã vận đơn: <strong className="text-slate-900">{qrModalOrder.orderId}</strong>
             </p>
 
-            {qrToken ? (
-              <div className="bg-white p-3.5 rounded-2xl border border-slate-200/90 inline-block my-3 shadow-md">
-                <QRCodeSVG value={qrToken} size={180} />
+            {qrToken && qrSecondsLeft > 0 ? (
+              <>
+                <div className="bg-white p-3.5 rounded-2xl border border-slate-200/90 inline-block my-3 shadow-md">
+                  <QRCodeSVG value={qrToken} size={180} />
+                </div>
+                <div className="flex justify-center mb-3">
+                  <CircularTimer
+                    secondsLeft={qrSecondsLeft}
+                    totalSeconds={QR_TOTAL_SECONDS}
+                    size={70}
+                    strokeWidth={5}
+                    format="mm:ss"
+                    label="Hiệu Lực"
+                  />
+                </div>
+              </>
+            ) : qrToken ? (
+              <div className="my-6 bg-rose-50 border border-rose-200 rounded-2xl p-3 text-xs text-rose-700 font-bold">
+                Mã QR đã hết thời gian hiển thị. Vui lòng đóng và mở lại mã QR.
               </div>
             ) : (
               // W2: chưa có mã thật (đơn chưa được nạp vào tủ, hoặc chưa phải chủ đơn).
@@ -1532,16 +1595,10 @@ export default function CustomerPickupTab({ currentUser, lockerFilterId = null }
 
             <div className="bg-slate-50/80 border border-slate-200/80 rounded-2xl p-3 text-xs text-slate-700 text-left space-y-1 mb-4">
               <p><strong>Trạm tủ:</strong> {qrModalOrder.lockerName}</p>
-              <p><strong>Vị trí:</strong> Ngăn #{qrModalOrder.compartmentIndex}</p>            </div>
+              <ViTriNganMoGop order={qrModalOrder} orders={orders} />
+            </div>
 
             <div className="flex gap-2">
-              <button
-                onClick={() => loadRealQrToken(qrModalOrder)}
-                className="ios-btn flex-1 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold py-2.5 rounded-xl text-xs transition flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>Tải lại mã</span>
-              </button>
               <button
                 onClick={() => setQrModalOrder(null)}
                 className="ios-btn flex-1 bg-blue-600 hover:bg-blue-700 text-white font-bold py-2.5 rounded-xl text-xs transition cursor-pointer shadow-sm shadow-blue-500/20"
@@ -1551,7 +1608,8 @@ export default function CustomerPickupTab({ currentUser, lockerFilterId = null }
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* OTP Modal (Hiệu lực 5 phút) với CircularTimer */}
       {/* GĐ32 — POPUP "LẤY HÀNG THÀNH CÔNG" (có nút đóng, KHÔNG tự tắt — điều cấm #3).
@@ -1723,7 +1781,7 @@ export default function CustomerPickupTab({ currentUser, lockerFilterId = null }
                   <div className="bg-slate-50/80 border border-slate-200/80 rounded-2xl p-3 text-xs text-slate-700 text-left space-y-1">
                     <p><strong>Trạm tủ:</strong> {otpModalOrder.lockerName}</p>
                     {/* GĐ19 — bỏ `({compartmentSize})`: mọi ngăn dùng được như nhau (GĐ18). */}
-                    <p><strong>Vị trí:</strong> Ngăn #{otpModalOrder.compartmentIndex}</p>
+                    <ViTriNganMoGop order={otpModalOrder} orders={orders} />
                     <p className="text-[10px] text-slate-500">Bảo vệ chống dò mã: Khóa 2 phút nếu sai quá 5 lần.</p>
                   </div>
 

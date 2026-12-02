@@ -177,14 +177,25 @@ public class NotificationService {
                         lockerId, phones.size());
                 return;
             }
-            Order single = depositedAtLocker.size() == 1 ? depositedAtLocker.get(0) : null;
+            // Mở gộp (2026-12-01): MỘT mã mở hết các ngăn của khách ở tủ này ⇒ MỘT thông báo, gắn
+            // orderId của ngăn nhỏ nhất (trước đây ≥2 đơn thì orderId=null, "ngăn #—", bấm không được).
             String label = "qr".equals(method) ? "mã QR" : "mã OTP";
-            Integer comp = single != null && single.getCompartment() != null
-                    ? single.getCompartment().getCompIndex() : null;
-            notify(KIOSK_METHOD_CHOSEN, phones.get(0), null,
-                    single != null ? single.getOrderId() : null, method,
+            List<Order> donCoMa = depositedAtLocker.stream()
+                    .filter(o -> o != null && o.getOrderId() != null)
+                    .sorted(java.util.Comparator.comparing(
+                            (Order o) -> o.getCompartment() != null && o.getCompartment().getCompIndex() != null
+                                    ? o.getCompartment().getCompIndex() : Integer.MAX_VALUE))
+                    .toList();
+            if (donCoMa.isEmpty()) return;
+            String ngan = donCoMa.stream()
+                    .map(o -> o.getCompartment() != null && o.getCompartment().getCompIndex() != null
+                            ? "#" + o.getCompartment().getCompIndex() : "#—")
+                    .collect(java.util.stream.Collectors.joining(", "));
+            notify(KIOSK_METHOD_CHOSEN, phones.get(0), null, donCoMa.get(0).getOrderId(), method,
                     "Tủ yêu cầu nhận hàng bằng " + label,
-                    "Bấm để xem " + label + " và mở ngăn #" + (comp != null ? comp : "—") + ".");
+                    donCoMa.size() > 1
+                            ? "Bấm để xem " + label + " — một mã mở cả " + donCoMa.size() + " ngăn " + ngan + "."
+                            : "Bấm để xem " + label + " và mở ngăn " + ngan + ".");
         } catch (RuntimeException ex) {
             log.warn("kioskMethodChosen: {}", ex.toString());
         }

@@ -46,17 +46,25 @@ public class PickupDTO {
         private Integer compartmentIndex;
         private Integer relayPin;
         private String customerName;
+        /** Mở gộp — mọi ngăn (1-based) vừa được mở bằng mã này; ngăn của đơn chính đứng đầu. */
+        private java.util.List<Integer> compartments;
 
         public PickupResponse() {
         }
 
         public PickupResponse(boolean success, String message, String orderId, Integer compartmentIndex, Integer relayPin, String customerName) {
+            this(success, message, orderId, compartmentIndex, relayPin, customerName, null);
+        }
+
+        public PickupResponse(boolean success, String message, String orderId, Integer compartmentIndex, Integer relayPin,
+                              String customerName, java.util.List<Integer> compartments) {
             this.success = success;
             this.message = message;
             this.orderId = orderId;
             this.compartmentIndex = compartmentIndex;
             this.relayPin = relayPin;
             this.customerName = customerName;
+            this.compartments = compartments;
         }
     }
 }
