@@ -28,7 +28,7 @@ export const describeActor = (log) => {
 
   // Không có mã hành động = bản ghi trước GĐ9. Không đoán, không suy từ orderId.
   if (!action) {
-    return { label: 'Không rõ (dữ liệu cũ)', tone: 'unknown', detail: null };
+    return { label: 'Dữ liệu cũ', tone: 'unknown', detail: null };
   }
 
   // Khách nhận hàng: ưu tiên tên thật từ đơn; thiếu thì hiện mã đơn để còn tra được.
@@ -41,7 +41,7 @@ export const describeActor = (log) => {
       };
     }
     return {
-      label: orderId ? `Khách · đơn ${orderId}` : 'Khách hàng',
+      label: orderId ? `Khách · ${orderId}` : 'Khách hàng',
       tone: 'customer',
       detail: null,
     };
@@ -57,11 +57,11 @@ export const describeActor = (log) => {
   }
 
   if (action === 'EMERGENCY_OVERRIDE') {
-    return { label: 'Admin (mở khẩn cấp)', tone: 'admin', detail: null };
+    return { label: 'Admin mở khẩn cấp', tone: 'admin', detail: null };
   }
 
   if (action === 'API_MANUAL') {
-    return { label: 'API thủ công', tone: 'api', detail: null };
+    return { label: 'Mở thủ công', tone: 'api', detail: null };
   }
 
   // Giá trị lạ (do firmware/hệ thống khác ghi): hiện nguyên văn, không đoán ý nghĩa.

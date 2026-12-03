@@ -89,7 +89,7 @@ function ViTriNganMoGop({ order, orders }) {
     <>
       <p><strong>Vị trí:</strong> Ngăn {ngan.map((n) => `#${n}`).join(', ')}</p>
       <p className="text-[11px] font-semibold text-blue-700" data-testid="multi-open-note">
-        Một mã này mở cả {ngan.length} ngăn chứa đơn của bạn ở tủ này (mở lần lượt).
+        Mã này mở lần lượt cả {ngan.length} ngăn của bạn.
       </p>
     </>
   );
@@ -318,7 +318,7 @@ export default function CustomerPickupTab({ currentUser, lockerFilterId = null }
   };
 
   // GĐ72 — lời báo khi đơn đã qua hạn lưu kho nhưng tác vụ nền (10 phút/lần) chưa chuyển OVERDUE.
-  const MSG_QUA_HAN_LUU_KHO = 'Đơn hàng đã quá hạn lưu kho tại tủ. Vui lòng liên hệ quản trị viên để được hỗ trợ!';
+  const MSG_QUA_HAN_LUU_KHO = 'Đơn đã quá hạn lưu kho. Hãy liên hệ quản trị viên.';
   const baoQuaHanLuuKho = () => {
     setOtpToast(MSG_QUA_HAN_LUU_KHO);
     scheduleOtpToastClear();
@@ -356,7 +356,7 @@ export default function CustomerPickupTab({ currentUser, lockerFilterId = null }
     const khungMs = Number.isFinite(napMs) && deadline > napMs ? deadline - napMs : 36 * 3600 * 1000;
 
     if (diffMs <= 0) {
-      return { label: 'Đã quá hạn lưu kho', color: 'rose', percent: 100, isOverdue: true };
+      return { label: 'Đã quá hạn', color: 'rose', percent: 100, isOverdue: true };
     }
 
     const hours = Math.floor(diffMs / (1000 * 60 * 60));
@@ -371,7 +371,7 @@ export default function CustomerPickupTab({ currentUser, lockerFilterId = null }
     }
 
     return {
-      label: `Còn ${hours}h ${minutes}m (Đến ${nhanMocHan(expiryDeadline, now)})`,
+      label: `Còn ${hours}h ${minutes}m · đến ${nhanMocHan(expiryDeadline, now)}`,
       color,
       percent,
       isOverdue: false,
@@ -400,12 +400,12 @@ export default function CustomerPickupTab({ currentUser, lockerFilterId = null }
     if (!order) return;
 
     if (order.status === 'PENDING' || order.status === 'PENDING_OPENED') {
-      setOtpToast('Kiện hàng chưa được nhân viên nạp vào tủ! Vui lòng chờ sau khi nạp hàng để nhận mã OTP.');
+      setOtpToast('Hàng chưa vào tủ. Hãy chờ shipper nạp hàng.');
       scheduleOtpToastClear();
       return;
     }
     if (order.status === 'COMPLETED') {
-      setOtpToast('Đơn hàng này đã được nhận thành công trước đó!');
+      setOtpToast('Bạn đã nhận đơn này rồi.');
       scheduleOtpToastClear();
       return;
     }
@@ -493,12 +493,12 @@ export default function CustomerPickupTab({ currentUser, lockerFilterId = null }
         };
         setOtpModalOrder(modalSource);
         // Toast chỉ còn để nhắc khách; KHÔNG chứa mã và không phải đường hiển thị chính.
-        setOtpToast('Mã OTP đã sẵn sàng — xem mã trong cửa sổ vừa mở.');
+        setOtpToast('Mã OTP đã sẵn sàng.');
         scheduleOtpToastClear();
       } else {
         // Nhánh LỖI/thất bại: giữ toast (không có mã để mở modal), đúng điều cấm #2.
         await loadOrders();
-        setOtpToast('Máy chủ không cấp được mã OTP cho đơn này. Vui lòng thử lại.');
+        setOtpToast('Chưa lấy được mã OTP. Hãy thử lại.');
         scheduleOtpToastClear();
       }
     } catch (err) {
@@ -858,7 +858,7 @@ export default function CustomerPickupTab({ currentUser, lockerFilterId = null }
             orderId: leftBehind.orderId || selectedOrder?.orderId || null,
             compartmentIndex: leftBehind.compartment ?? null,
           });
-          // GĐ67 — mã cũ đã hết hiệu lực; nút "Lấy mã mới" trong popup tải mã MỚI từ máy chủ.
+          // GĐ67/GĐ76 — mã cũ đã hết hiệu lực; đóng mọi modal mã. Khách phải nhận lại từ đầu tại tủ.
           setCompartmentSensor(null);
           setPickupDoneInfo(null);
           setQrModalOrder(null);
@@ -957,26 +957,26 @@ export default function CustomerPickupTab({ currentUser, lockerFilterId = null }
         return (
           <span className="bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-bold px-2.5 py-0.5 rounded-full flex items-center gap-1.5 shadow-2xs">
             <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block animate-pulse" />
-            Đã về tủ (Sẵn sàng lấy)
+            Đã về tủ
           </span>
         );
       case 'PENDING':
         return (
           <span className="bg-amber-50 text-amber-800 border border-amber-200 text-xs font-semibold px-2.5 py-0.5 rounded-full flex items-center gap-1.5 shadow-2xs">
-            <Clock className="w-3.5 h-3.5 text-amber-600" /> Chờ shipper nạp
+            <Clock className="w-3.5 h-3.5 text-amber-600" /> Chờ nạp
           </span>
         );
       case 'PENDING_OPENED':
         return (
           <span className="bg-violet-50 text-violet-800 border border-violet-200 text-xs font-bold px-2.5 py-0.5 rounded-full flex items-center gap-1.5 shadow-2xs">
             <span className="w-2 h-2 rounded-full bg-violet-500 inline-block animate-pulse" />
-            Đang nạp hàng vào tủ
+            Đang nạp hàng
           </span>
         );
       case 'COMPLETED':
         return (
           <span className="bg-slate-100 text-slate-700 border border-slate-200 text-xs font-semibold px-2.5 py-0.5 rounded-full flex items-center gap-1.5">
-            <CheckCircle2 className="w-3.5 h-3.5 text-slate-500" /> Đã nhận thành công
+            <CheckCircle2 className="w-3.5 h-3.5 text-slate-500" /> Đã nhận
           </span>
         );
       // GĐ31a — trạng thái TRUNG GIAN: khách đã xác thực mã và cửa đang/đã mở nhưng hệ thống
@@ -986,7 +986,7 @@ export default function CustomerPickupTab({ currentUser, lockerFilterId = null }
         return (
           <span className="bg-sky-50 text-sky-800 border border-sky-200 text-xs font-bold px-2.5 py-0.5 rounded-full flex items-center gap-1.5 shadow-2xs">
             <span className="w-2 h-2 rounded-full bg-sky-500 inline-block animate-pulse" />
-            Đang mở tủ để lấy hàng
+            Đang lấy hàng
           </span>
         );
       case 'OVERDUE':
@@ -1002,13 +1002,14 @@ export default function CustomerPickupTab({ currentUser, lockerFilterId = null }
       case 'CANCELLED':
         return (
           <span className="bg-slate-100 text-slate-600 border border-slate-300 text-xs font-semibold px-2.5 py-0.5 rounded-full flex items-center gap-1.5">
-            <XCircle className="w-3.5 h-3.5 text-slate-500" /> Đơn đã huỷ
+            <XCircle className="w-3.5 h-3.5 text-slate-500" /> Đã huỷ
           </span>
         );
       default:
         return (
           <span className="bg-slate-100 text-slate-500 border border-slate-200 text-xs font-semibold px-2.5 py-0.5 rounded-full flex items-center gap-1.5">
-            {status || 'Không rõ'}
+            {/* GĐ65 — không hiện mã enum thô cho khách. */}
+            Đang xử lý
           </span>
         );
     }
@@ -1028,8 +1029,7 @@ export default function CustomerPickupTab({ currentUser, lockerFilterId = null }
         <div className="p-3 rounded-2xl bg-amber-50 border border-amber-300 text-amber-900 text-[11px] flex items-start gap-2 font-medium">
           <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
           <span>
-            Không tải được đơn từ máy chủ — danh sách dưới đây là dữ liệu tạm lưu trên trình duyệt
-            này và có thể đã cũ. Kiểm tra kết nối hoặc đăng nhập lại.
+            Không tải được đơn mới, danh sách có thể đã cũ. Hãy kiểm tra mạng hoặc đăng nhập lại.
           </span>
         </div>
       )}
@@ -1040,8 +1040,8 @@ export default function CustomerPickupTab({ currentUser, lockerFilterId = null }
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
         {[
           { label: 'Tổng bưu kiện', value: orders.length, icon: Package, tone: 'text-blue-700 bg-blue-50 border-blue-200' },
-          { label: 'Sẵn sàng mở tủ', value: orders.filter((o) => o.status === 'DEPOSITED').length, icon: CheckCircle2, tone: 'text-emerald-700 bg-emerald-50 border-emerald-200' },
-          { label: 'Chờ shipper nạp', value: orders.filter((o) => o.status === 'PENDING' || o.status === 'PENDING_OPENED').length, icon: Clock, tone: 'text-amber-800 bg-amber-50 border-amber-200' },
+          { label: 'Đã nạp', value: orders.filter((o) => o.status === 'DEPOSITED').length, icon: CheckCircle2, tone: 'text-emerald-700 bg-emerald-50 border-emerald-200' },
+          { label: 'Chờ nạp', value: orders.filter((o) => o.status === 'PENDING' || o.status === 'PENDING_OPENED').length, icon: Clock, tone: 'text-amber-800 bg-amber-50 border-amber-200' },
           { label: 'Đã hoàn thành', value: orders.filter((o) => o.status === 'COMPLETED').length, icon: ShieldCheck, tone: 'text-slate-700 bg-slate-100 border-slate-200' },
         ].map((k) => {
           const Icon = k.icon;
@@ -1069,13 +1069,13 @@ export default function CustomerPickupTab({ currentUser, lockerFilterId = null }
           phải nên phải cuộn mới thấy. Nay khối này ở đầu trang, sơ đồ cùng hàng (desktop) hoặc
           ngay dưới (mobile) — đúng yêu cầu user.
           ═══════════════════════════════════════════════════════════════════════ */}
-      <section aria-label="Bưu kiện đang chờ bạn" className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+      <section aria-label="Hàng chờ bạn lấy" className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
         {/* (A) Danh sách đơn ĐANG CHỜ — thẻ lớn, dùng LẠI handler QR/OTP hiện có. */}
         <div className="lg:col-span-6 space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
               <Package className="w-4 h-4 text-blue-600" />
-              Bưu kiện đang chờ bạn
+              Hàng chờ bạn lấy
               {donDangChoTheoTu.length > 0 && (
                 <span className="text-[11px] font-bold text-white bg-blue-600 px-2 py-0.5 rounded-full">
                   {donDangChoTheoTu.length}
@@ -1095,8 +1095,8 @@ export default function CustomerPickupTab({ currentUser, lockerFilterId = null }
               <Package className="w-9 h-9 text-slate-300 mx-auto mb-2" />
               <p className="text-sm font-semibold text-slate-800">
                 {lockerFilterId
-                  ? 'Bạn không có bưu kiện nào ở tủ này'
-                  : 'Chưa có bưu kiện nào về tủ'}
+                  ? 'Bạn không có hàng ở tủ này'
+                  : 'Chưa có hàng về tủ'}
               </p>
             </div>
           ) : (
@@ -1130,7 +1130,7 @@ export default function CustomerPickupTab({ currentUser, lockerFilterId = null }
                           {ord.orderId}
                         </span>
                         <h3 className="text-sm font-bold text-slate-900 mt-1.5 truncate">
-                          {ord.productName || 'Bưu kiện Smart Locker'}
+                          {ord.productName || 'Bưu kiện'}
                         </h3>
                         <p className="text-[11px] text-slate-600 flex items-center gap-1 mt-0.5">
                           <MapPin className="w-3.5 h-3.5 text-blue-600 shrink-0" />
@@ -1216,9 +1216,9 @@ export default function CustomerPickupTab({ currentUser, lockerFilterId = null }
           ) : (
             <div className="bg-white border border-dashed border-slate-300 rounded-xl p-8 text-center">
               <Layers className="w-8 h-8 text-slate-300 mx-auto mb-2" />
-              <p className="text-xs font-semibold text-slate-600">Chưa có kiện hàng chờ lấy</p>
+              <p className="text-xs font-semibold text-slate-600">Chưa có hàng chờ lấy</p>
               <p className="text-[11px] text-slate-500 mt-1">
-                Sơ đồ ngăn chỉ hiện khi kiện hàng của bạn đã được nạp vào tủ.
+                Ngăn của bạn sẽ hiện khi hàng đã vào tủ.
               </p>
             </div>
           )}
@@ -1243,7 +1243,7 @@ export default function CustomerPickupTab({ currentUser, lockerFilterId = null }
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
             <input
               type="text"
-              placeholder="Tìm theo mã đơn (ORD-...), tên sản phẩm, trạm tủ..."
+              placeholder="Tìm mã đơn, tên hàng, tủ..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="w-full pl-9 pr-3 py-2 bg-white border border-slate-300 text-slate-900 placeholder:text-slate-500 text-xs rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 transition font-medium"
@@ -1253,11 +1253,11 @@ export default function CustomerPickupTab({ currentUser, lockerFilterId = null }
           <div className="ios-segmented-tray flex flex-wrap gap-1 w-full sm:w-auto">
             {[
               { id: 'ALL', label: 'Tất cả' },
-              { id: 'DEPOSITED', label: 'Hàng đã về tủ' },
+              { id: 'DEPOSITED', label: 'Đã về tủ' },
               { id: 'PENDING', label: 'Chờ giao' },
               { id: 'COMPLETED', label: 'Đã nhận' },
               // GĐ49b — tab MỚI: đơn huỷ bị ẩn mặc định nên phải có đường xem lại (điều cấm #4).
-              { id: 'CANCELLED', label: 'Đơn đã huỷ' },
+              { id: 'CANCELLED', label: 'Đã huỷ' },
             ].map((tab) => (
               <button
                 key={tab.id}
@@ -1284,7 +1284,7 @@ export default function CustomerPickupTab({ currentUser, lockerFilterId = null }
                 Danh sách đơn ({filteredOrders.length})
               </span>
               {/* GĐ49b — `text-slate-600` thay `slate-400` (2.4:1 → ≥4.5:1). */}
-              <span className="text-[11px] text-slate-600">Chọn đơn để tra cứu</span>
+              <span className="text-[11px] text-slate-600">Chọn đơn để xem</span>
             </div>
 
           <div className="space-y-3 max-h-[780px] overflow-y-auto pr-1">
@@ -1307,7 +1307,7 @@ export default function CustomerPickupTab({ currentUser, lockerFilterId = null }
             ) : filteredOrders.length === 0 ? (
               <div className="liquid-glass-card p-10 rounded-3xl border border-white/80 text-center shadow-sm">
                 <Package className="w-10 h-10 text-slate-300 mx-auto mb-2" />
-                <p className="text-xs text-slate-500 font-medium">Không có đơn hàng nào khớp bộ lọc</p>
+                <p className="text-xs text-slate-500 font-medium">Không có đơn phù hợp</p>
               </div>
             ) : (
               filteredOrders.map((ord) => {
@@ -1331,7 +1331,7 @@ export default function CustomerPickupTab({ currentUser, lockerFilterId = null }
                     </div>
 
                     <h4 className="font-bold text-slate-900 text-xs truncate">
-                      {ord.productName || 'Bưu kiện Smart Locker'}
+                      {ord.productName || 'Bưu kiện'}
                     </h4>
 
                     <div className="flex items-center justify-between text-[11px] text-slate-500 mt-2.5 pt-2.5 border-t border-slate-100">
@@ -1363,7 +1363,7 @@ export default function CustomerPickupTab({ currentUser, lockerFilterId = null }
                     </span>
                   </div>
                   <h3 className="text-base sm:text-lg font-bold text-slate-900 mt-1.5">
-                    {selectedOrder.productName || 'Kiện hàng Smart Locker'}
+                    {selectedOrder.productName || 'Bưu kiện'}
                   </h3>
                 </div>
 
@@ -1378,7 +1378,7 @@ export default function CustomerPickupTab({ currentUser, lockerFilterId = null }
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-bold text-slate-800 flex items-center gap-1.5">
                       <Clock className="w-4 h-4 text-blue-600" />
-                      Thời hạn lưu kho miễn phí:
+                      Hạn lưu kho:
                     </span>
                     <span className="font-bold text-blue-700 font-mono">
                       {calculateRemainingTime(selectedOrder.expiryDeadline, selectedOrder.depositedAt).label}
@@ -1390,9 +1390,6 @@ export default function CustomerPickupTab({ currentUser, lockerFilterId = null }
                       style={{ width: `${calculateRemainingTime(selectedOrder.expiryDeadline, selectedOrder.depositedAt).percent}%` }}
                     />
                   </div>
-                  <p className="text-[11px] text-slate-600">
-                    Hạn lưu kho: Hết 24h00 hôm sau.
-                  </p>
                 </div>
               )}
 
@@ -1403,10 +1400,10 @@ export default function CustomerPickupTab({ currentUser, lockerFilterId = null }
                 <div className="p-5 rounded-3xl liquid-glass-subtle border border-white/80 space-y-4">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-extrabold text-slate-800 uppercase tracking-wider block">
-                      Mở Tủ Tại Kiosk
+                      Mở tại tủ
                     </span>
                     <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50/80 px-2.5 py-0.5 rounded-full border border-emerald-200">
-                      Solenoid Sẵn Sàng
+                      Sẵn sàng
                     </span>
                   </div>
 
@@ -1414,8 +1411,8 @@ export default function CustomerPickupTab({ currentUser, lockerFilterId = null }
                       thì modal dưới đây sẽ TỰ mở. Nếu không có dòng này khách không hiểu vì sao
                       hệ thống "tự mở" modal. */}
                   <p className="text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 leading-snug">
-                    Tủ đang chờ bạn chọn cách nhận: hãy bấm <strong>QR</strong> hoặc <strong>OTP</strong> trên
-                    màn hình tủ — mã sẽ được gửi về <strong>thông báo</strong> (biểu tượng chuông), bấm vào để mở mã.
+                    Chọn <strong>QR</strong> hoặc <strong>OTP</strong> trên màn hình tủ,
+                    rồi mở mã ở <strong>chuông thông báo</strong>.
                   </p>
 
                   {/* Bỏ nút "Mã QR Nhận Hàng" / "Tạo Mã OTP": mã chỉ lấy qua THÔNG BÁO sau khi khách chọn
@@ -1428,14 +1425,14 @@ export default function CustomerPickupTab({ currentUser, lockerFilterId = null }
                       <div className="flex items-center justify-between bg-white/70 border border-white/90 rounded-2xl p-2.5 px-3.5 shadow-inner">
                         <div>
                           <span className="flex items-center gap-1.5 text-[11px] font-bold text-slate-700">
-                            <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" /> Mã OTP đang hiệu lực · còn {formatSeconds(otpStatus.remainingSeconds)}
+                            <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" /> Mã OTP · còn {formatSeconds(otpStatus.remainingSeconds)}
                           </span>
                           <div className="font-mono text-lg font-black text-blue-700 tracking-widest">{selectedOrder.otpCode}</div>
                         </div>
                         <div className="flex items-center gap-2">
                           <button
                             onClick={() => handleCopyOtp(selectedOrder.otpCode)}
-                            title="Sao chép OTP"
+                            title="Sao chép mã"
                             className="p-1.5 text-slate-500 hover:text-slate-800 hover:bg-white/80 rounded-lg transition cursor-pointer"
                           >
                             {copiedOtp ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
@@ -1460,29 +1457,33 @@ export default function CustomerPickupTab({ currentUser, lockerFilterId = null }
                   <AlertCircle className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
                   <div className="text-[11px] text-slate-600 space-y-1">
                     <p className="font-bold text-slate-800">
-                      {selectedOrder.status === 'PENDING' && 'Chưa thể nhận hàng: shipper chưa nạp kiện vào tủ.'}
-                      {selectedOrder.status === 'PENDING_OPENED' && 'Phiên nạp đang mở: shipper đang bỏ kiện vào ngăn.'}
-                      {selectedOrder.status === 'CANCELLED' && 'Đơn đã bị huỷ nên không nhận được tại tủ.'}
-                      {selectedOrder.status === 'COMPLETED' && 'Đơn đã được nhận xong trước đó.'}
+                      {selectedOrder.status === 'PENDING' && 'Hàng chưa vào tủ.'}
+                      {selectedOrder.status === 'PENDING_OPENED' && 'Shipper đang bỏ hàng vào tủ.'}
+                      {selectedOrder.status === 'CANCELLED' && 'Đơn đã huỷ, không nhận tại tủ được.'}
+                      {selectedOrder.status === 'COMPLETED' && 'Bạn đã nhận đơn này.'}
                       {/* GĐ53 — câu cũ ghi "đã được thu hồi khỏi tủ" là SAI: đơn OVERDUE nghĩa là
                           bưu kiện VẪN NẰM TRONG NGĂN, chờ shipper tới thu hồi về bưu cục. Khách đọc
                           câu cũ sẽ tưởng hàng đã rời tủ và không biết phải làm gì tiếp. */}
                       {selectedOrder.status === 'OVERDUE'
-                        && 'Đơn quá hạn lưu kho — bưu kiện đang chờ shipper thu hồi về bưu cục.'}
-                      {!['PENDING', 'PENDING_OPENED', 'CANCELLED', 'COMPLETED', 'OVERDUE'].includes(selectedOrder.status)
-                        && `Trạng thái hiện tại: ${selectedOrder.status || 'không rõ'}.`}
+                        && 'Đơn quá hạn, hàng sẽ được đưa về bưu cục.'}
+                      {/* GĐ65 — PICKUP_OPENED trước đây rơi xuống nhánh dưới và hiện nguyên mã enum. */}
+                      {selectedOrder.status === 'PICKUP_OPENED' && 'Cửa ngăn đang mở.'}
+                      {!['PENDING', 'PENDING_OPENED', 'PICKUP_OPENED', 'CANCELLED', 'COMPLETED', 'OVERDUE'].includes(selectedOrder.status)
+                        && 'Đơn đang được xử lý.'}
                     </p>
                     <p>
                       {selectedOrder.status === 'PENDING'
-                        && 'Mã QR và OTP chỉ mở được sau khi kiện đã nằm trong ngăn tủ.'}
+                        && 'Mã nhận hàng sẽ có khi hàng vào tủ.'}
                       {selectedOrder.status === 'PENDING_OPENED'
-                        && 'Phiên nạp sẽ kết thúc khi shipper đóng cửa và cảm biến xác nhận kiện hàng.'}
+                        && 'Xong khi shipper đóng cửa ngăn.'}
                       {selectedOrder.status === 'CANCELLED'
-                        && 'Nếu bạn vẫn cần kiện hàng này, liên hệ bưu cục để tạo đơn mới.'}
+                        && 'Cần hàng này? Hãy liên hệ bưu cục.'}
                       {selectedOrder.status === 'COMPLETED'
-                        && 'Xem lại lịch sử ở bộ lọc "Đã nhận".'}
+                        && 'Xem lại ở mục "Đã nhận".'}
                       {selectedOrder.status === 'OVERDUE'
-                        && 'Liên hệ bưu cục để được hỗ trợ nhận lại kiện.'}
+                        && 'Hãy liên hệ bưu cục để nhận lại hàng.'}
+                      {selectedOrder.status === 'PICKUP_OPENED'
+                        && 'Hãy lấy hàng và đóng cửa.'}
                     </p>
                   </div>
                 </div>
@@ -1500,21 +1501,21 @@ export default function CustomerPickupTab({ currentUser, lockerFilterId = null }
                   mình phải tới đâu — chỉ bỏ phần bản đồ. */}
               <div className="space-y-2.5 pt-2 border-t border-slate-200">
                 <span className="text-xs font-bold text-slate-700 uppercase tracking-wider block">
-                  Vị Trí Trạm Tủ
+                  Vị trí tủ
                 </span>
 
                 <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between text-xs">
                   <div>
                     <h5 className="font-bold text-slate-900 flex items-center gap-1.5">
                       <MapPin className="w-3.5 h-3.5 text-blue-600" />
-                      {selectedOrder.lockerName || 'Trạm Tủ KTX A1'}
+                      {selectedOrder.lockerName || 'Tủ KTX A1'}
                     </h5>
                     {/* GĐ36 — trước đây dòng này LUÔN trống vì `OrderDTO` không có `lockerAddress`
                         (minh phát hiện khi nghiệm thu GĐ35). Nay backend trả địa chỉ thật. Vẫn phải
                         có nhánh dự phòng: đơn chưa gán tủ thì `lockerAddress` = null, in
                         "undefined" ra màn hình khách là lỗi tệ hơn để trống. */}
                     <p className="text-[11px] text-slate-600 mt-0.5">
-                      {selectedOrder.lockerAddress || 'Chưa có địa chỉ trạm'}
+                      {selectedOrder.lockerAddress || 'Chưa có địa chỉ'}
                     </p>
                   </div>
 
@@ -1528,8 +1529,8 @@ export default function CustomerPickupTab({ currentUser, lockerFilterId = null }
           ) : (
             <div className="bg-white rounded-3xl border border-slate-200/90 p-12 text-center">
               <Package className="w-12 h-12 text-slate-300 mx-auto mb-2" />
-              <h4 className="font-bold text-slate-800 text-sm">Chưa chọn đơn hàng nào</h4>
-              <p className="text-xs text-slate-500 mt-1">Hãy nhấp vào một đơn hàng bên danh sách để xem chi tiết.</p>
+              <h4 className="font-bold text-slate-800 text-sm">Chưa chọn đơn</h4>
+              <p className="text-xs text-slate-500 mt-1">Chọn một đơn để xem chi tiết.</p>
             </div>
           )}
         </div>
@@ -1556,9 +1557,9 @@ export default function CustomerPickupTab({ currentUser, lockerFilterId = null }
               <QrCode className="w-6 h-6" />
             </div>
 
-            <h3 className="text-base font-bold text-slate-900">Mã QR Nhận Hàng Kiosk</h3>
+            <h3 className="text-base font-bold text-slate-900">Mã QR nhận hàng</h3>
             <p className="text-xs text-slate-500 font-mono mt-0.5">
-              Mã vận đơn: <strong className="text-slate-900">{qrModalOrder.orderId}</strong>
+              Mã đơn: <strong className="text-slate-900">{qrModalOrder.orderId}</strong>
             </p>
 
             {qrToken && qrSecondsLeft > 0 ? (
@@ -1573,28 +1574,28 @@ export default function CustomerPickupTab({ currentUser, lockerFilterId = null }
                     size={70}
                     strokeWidth={5}
                     format="mm:ss"
-                    label="Hiệu Lực"
+                    label="Hiệu lực"
                   />
                 </div>
               </>
             ) : qrToken ? (
               <div className="my-6 bg-rose-50 border border-rose-200 rounded-2xl p-3 text-xs text-rose-700 font-bold">
-                Mã QR đã hết thời gian hiển thị. Vui lòng đóng và mở lại mã QR.
+                Mã QR đã hết hạn. Hãy đóng và mở lại.
               </div>
             ) : (
               // W2: chưa có mã thật (đơn chưa được nạp vào tủ, hoặc chưa phải chủ đơn).
               // Hiện thông báo rõ ràng — KHÔNG dựng mã giả, KHÔNG để màn trắng.
               <div className="my-6 mx-auto max-w-xs p-4 rounded-2xl bg-amber-50 border border-amber-200 text-center">
                 <AlertTriangle className="w-7 h-7 text-amber-500 mx-auto mb-2" />
-                <p className="text-sm font-bold text-amber-800">Chờ nạp hàng vào tủ</p>
+                <p className="text-sm font-bold text-amber-800">Hàng chưa vào tủ</p>
                 <p className="text-[11px] text-amber-700 mt-1">
-                  Mã QR nhận hàng chỉ hiện sau khi shipper đã bỏ kiện hàng vào tủ.
+                  Mã QR sẽ hiện khi hàng đã vào tủ.
                 </p>
               </div>
             )}
 
             <div className="bg-slate-50/80 border border-slate-200/80 rounded-2xl p-3 text-xs text-slate-700 text-left space-y-1 mb-4">
-              <p><strong>Trạm tủ:</strong> {qrModalOrder.lockerName}</p>
+              <p><strong>Tủ:</strong> {qrModalOrder.lockerName}</p>
               <ViTriNganMoGop order={qrModalOrder} orders={orders} />
             </div>
 
@@ -1632,29 +1633,16 @@ export default function CustomerPickupTab({ currentUser, lockerFilterId = null }
             </div>
             <h3 className="text-base font-extrabold text-amber-800">Bạn quên lấy hàng</h3>
             <p className="text-xs text-slate-600 mt-2">
-              Hàng vẫn còn trong tủ. Mã cũ đã hết hiệu lực — hãy dùng mã mới (QR mới hoặc xin OTP mới) để lấy lại.
+              Hàng vẫn ở {pickupLeftInfo.compartmentIndex != null ? `ngăn #${pickupLeftInfo.compartmentIndex}` : 'trong tủ'}.
+              Hãy nhận lại tại tủ.
             </p>
+            {/* GĐ76 — BỎ nút "Lấy mã mới" (trước đây mở thẳng QR mới). Khách bắt buộc làm lại quá
+                trình nhận hàng tại tủ như lần 1: chọn QR/OTP trên màn hình tủ, app mới mở mã. */}
             <button
-              onClick={async () => {
-                const id = pickupLeftInfo.orderId;
-                setPickupLeftInfo(null);
-                if (!id) return;
-                // GĐ67 — mã đã đổi ở máy chủ: tải lại đơn rồi mới mở QR, không dùng đơn cũ trong state.
-                setQrToken('');
-                await loadOrders();
-                const phone = currentUser?.phone || orders.find((o) => o.orderId === id)?.customerPhone;
-                let fresh = null;
-                try {
-                  fresh = phone ? (await orderApi.getById(id, phone))?.data?.data : null;
-                } catch {
-                  fresh = null;
-                }
-                const target = fresh || orders.find((o) => o.orderId === id);
-                if (target) handleOpenQrModal(target);
-              }}
+              onClick={() => setPickupLeftInfo(null)}
               className="mt-5 w-full py-2.5 rounded-2xl bg-amber-600 hover:bg-amber-700 text-white text-sm font-bold"
             >
-              Lấy mã mới
+              Đã hiểu
             </button>
           </div>
         </div>
@@ -1692,7 +1680,7 @@ export default function CustomerPickupTab({ currentUser, lockerFilterId = null }
 
             <h3 className="text-base font-extrabold text-slate-900">Lấy hàng thành công</h3>
             <p className="text-xs text-slate-500 mt-1">
-              Kiện hàng đã được lấy khỏi tủ và đơn đã hoàn tất.
+              Đơn đã hoàn tất.
             </p>
 
             <div className="mt-4 p-3 rounded-2xl bg-slate-50/80 border border-slate-200 text-left space-y-1.5">
@@ -1711,7 +1699,7 @@ export default function CustomerPickupTab({ currentUser, lockerFilterId = null }
                 </span>
               </div>
               <div className="flex items-center justify-between text-[11px]">
-                <span className="text-slate-500 font-medium">Thời điểm</span>
+                <span className="text-slate-500 font-medium">Lúc</span>
                 <span className="font-bold text-slate-900">
                   {pickupDoneInfo.at ? pickupDoneInfo.at.toLocaleTimeString('vi-VN') : '—'}
                 </span>
@@ -1742,7 +1730,7 @@ export default function CustomerPickupTab({ currentUser, lockerFilterId = null }
               <ShieldCheck className="w-6 h-6" />
             </div>
 
-            <h3 className="text-base font-bold text-slate-900">Mã OTP Mở Khóa Tủ</h3>
+            <h3 className="text-base font-bold text-slate-900">Mã OTP mở tủ</h3>
             <p className="text-xs text-slate-500 font-mono mt-0.5">
               Đơn: <strong className="text-slate-900">{otpModalOrder.orderId}</strong>
             </p>
@@ -1757,7 +1745,7 @@ export default function CustomerPickupTab({ currentUser, lockerFilterId = null }
                         <div className="font-mono text-3xl font-black text-blue-700 tracking-[0.25em] pl-2">
                           {otpModalOrder.otpCode}
                         </div>
-                        <p className="text-[11px] text-slate-500 mt-1 font-medium">Nhập 6 số này vào màn hình cảm ứng Kiosk</p>
+                        <p className="text-[11px] text-slate-500 mt-1 font-medium">Nhập mã này trên màn hình tủ</p>
                       </div>
 
                       {/* Circular Timer for OTP 5m */}
@@ -1768,21 +1756,21 @@ export default function CustomerPickupTab({ currentUser, lockerFilterId = null }
                           size={70}
                           strokeWidth={5}
                           format="mm:ss"
-                          label="Hiệu Lực"
+                          label="Hiệu lực"
                         />
                       </div>
                     </>
                   ) : (
                     <div className="bg-rose-50 border border-rose-200 rounded-2xl p-3 text-xs text-rose-700 font-bold">
-                      Mã OTP đã hết hạn. Vui lòng bấm &quot;Đổi mã mới&quot;.
+                      Mã OTP đã hết hạn. Hãy bấm &quot;Đổi mã mới&quot;.
                     </div>
                   )}
 
                   <div className="bg-slate-50/80 border border-slate-200/80 rounded-2xl p-3 text-xs text-slate-700 text-left space-y-1">
-                    <p><strong>Trạm tủ:</strong> {otpModalOrder.lockerName}</p>
+                    <p><strong>Tủ:</strong> {otpModalOrder.lockerName}</p>
                     {/* GĐ19 — bỏ `({compartmentSize})`: mọi ngăn dùng được như nhau (GĐ18). */}
                     <ViTriNganMoGop order={otpModalOrder} orders={orders} />
-                    <p className="text-[10px] text-slate-500">Bảo vệ chống dò mã: Khóa 2 phút nếu sai quá 5 lần.</p>
+                    <p className="text-[10px] text-slate-500">Nhập sai quá 5 lần sẽ bị khoá 2 phút.</p>
                   </div>
 
                   <div className="flex gap-2 pt-1">

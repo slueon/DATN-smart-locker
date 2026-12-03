@@ -16,7 +16,7 @@ export default function LoginPage({ onLoginSuccess }) {
   const [loginPass, setLoginPass] = useState('');
 
   const showLoginError = (message) => {
-    const error = message || 'Đăng nhập thất bại.';
+    const error = message || 'Đăng nhập thất bại. Thử lại.';
     setErrorMsg(error);
     setCanReplaceSession(error.toLowerCase().includes('đang đăng nhập trên một phiên khác'));
   };
@@ -34,14 +34,14 @@ export default function LoginPage({ onLoginSuccess }) {
       }
       showLoginError(res.data?.message);
     } catch (err) {
-      showLoginError(err.response?.data?.message || 'Không thể kết nối máy chủ để xác thực tài khoản.');
+      showLoginError(err.response?.data?.message || 'Mất kết nối máy chủ. Thử lại sau.');
     } finally {
       setLoading(false);
     }
   };
 
   const handleReplaceSession = async () => {
-    if (!window.confirm('Thao tác này sẽ đăng xuất phiên cũ (nếu còn tồn tại). Bạn có muốn tiếp tục không?')) {
+    if (!window.confirm('Đăng xuất phiên cũ và đăng nhập tại đây?')) {
       return;
     }
 
@@ -56,7 +56,7 @@ export default function LoginPage({ onLoginSuccess }) {
       }
       showLoginError(res.data?.message);
     } catch (err) {
-      showLoginError(err.response?.data?.message || 'Không thể kết nối máy chủ để xác thực tài khoản.');
+      showLoginError(err.response?.data?.message || 'Mất kết nối máy chủ. Thử lại sau.');
     } finally {
       setLoading(false);
     }
@@ -93,7 +93,7 @@ export default function LoginPage({ onLoginSuccess }) {
           {canReplaceSession && (
             <div className="mb-4">
               <p className="mb-2 text-xs text-slate-600">
-                Nếu bạn không còn sử dụng được phiên cũ, hãy xác nhận để thu hồi phiên đó.
+                Phiên cũ sẽ bị đăng xuất.
               </p>
               <button
                 type="button"
@@ -101,7 +101,7 @@ export default function LoginPage({ onLoginSuccess }) {
                 disabled={loading}
                 className="w-full rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-xs font-semibold text-amber-800 transition-colors hover:bg-amber-100 disabled:opacity-50"
               >
-                Thu hồi phiên cũ và đăng nhập tại đây
+                Đăng nhập tại đây
               </button>
             </div>
           )}
@@ -111,7 +111,7 @@ export default function LoginPage({ onLoginSuccess }) {
           <form onSubmit={handleLogin} className="space-y-4">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                    Tên đăng nhập hoặc Số điện thoại
+                    Tên đăng nhập hoặc SĐT
                   </label>
                   <div className="relative">
                     <Phone className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
@@ -143,7 +143,7 @@ export default function LoginPage({ onLoginSuccess }) {
                     <input
                       type={showPass ? 'text' : 'password'}
                       required
-                      placeholder="Nhập mật khẩu truy cập"
+                      placeholder="Nhập mật khẩu"
                       value={loginPass}
                       onChange={(e) => {
                         setLoginPass(e.target.value);
@@ -171,7 +171,7 @@ export default function LoginPage({ onLoginSuccess }) {
                   ) : (
                     <LogIn className="w-4 h-4 shrink-0" />
                   )}
-                  <span>{loading ? 'Đang xác thực hệ thống...' : 'Đăng nhập vào hệ thống'}</span>
+                  <span>{loading ? 'Đang đăng nhập…' : 'Đăng nhập'}</span>
                 </button>
               </form>
         </div>

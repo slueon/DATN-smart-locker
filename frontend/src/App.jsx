@@ -122,8 +122,8 @@ export default function App() {
     } catch (err) {
       // Review 2026-11 — VẪN xoá phiên phía trình duyệt khi máy chủ lỗi/mất mạng. Trước đây `return`
       // ở đây: backend sập là người dùng trên máy dùng chung không đăng xuất được, token còn nguyên.
-      window.alert((err?.response?.data?.message || 'Không liên lạc được máy chủ.')
-        + ' Đã đăng xuất trên trình duyệt này; phiên phía máy chủ có thể chưa được thu hồi.');
+      window.alert((err?.response?.data?.message || 'Mất kết nối máy chủ.')
+        + ' Đã đăng xuất trên máy này, phiên cũ có thể vẫn còn.');
       deletedSessions = null;
     }
     setCurrentUser(null);
@@ -131,7 +131,7 @@ export default function App() {
     window.history.replaceState(null, '', '/');
     setActiveTab('customer');
     if (deletedSessions === 0) {
-      window.alert('Giao diện đã đăng xuất nhưng máy chủ không tìm thấy phiên cần thu hồi. Nếu đăng nhập lại vẫn bị chặn, hãy dùng nút thu hồi phiên cũ.');
+      window.alert('Đã đăng xuất. Nếu không đăng nhập lại được, chọn "Đăng nhập tại đây".');
     }
   };
 

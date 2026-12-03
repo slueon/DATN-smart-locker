@@ -2,6 +2,59 @@ import React, { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { MapPin, Navigation } from 'lucide-react';
+import { getLockerHealth } from '../utils/lockerHealth';
+
+/**
+ * GĐ63 — BẢNG MÀU CHẤM ĐÈN, mỗi màu CHỈ MỘT NGHĨA trong một màn hình.
+ *
+ * <p>Trước đây admin thấy nút lọc "🔴 Mất kết nối" nhưng chấm đỏ trên bản đồ lại là "Bận (Hết
+ * chỗ)" — HN_01 hiện đỏ "Bận" trong khi thực ra là tủ cần kiểm tra. Nay mỗi vai trò có bộ màu
+ * riêng và chú giải/bộ lọc đọc CÙNG bộ đó:
+ * <ul>
+ *   <li><b>Admin</b> — theo KẾT NỐI (nhịp tim): xanh Online · vàng Không rõ · đỏ Mất kết nối ·
+ *       xám đậm 🔧 Bảo trì. Sức chứa vẫn đọc ở chữ "N Ngăn".</li>
+ *   <li><b>Khách</b> — theo việc DÙNG ĐƯỢC KHÔNG: xanh Còn chỗ · đỏ Hết chỗ · xám nhạt Tạm ngưng
+ *       (gộp bảo trì + mất kết nối — khách không cần biết vì sao).</li>
+ * </ul>
+ */
+const PALETTE = {
+  emerald: { dotColor: '#10b981', badgeBg: '#f0fdf4', badgeText: '#15803d', borderColor: '#86efac' },
+  amber: { dotColor: '#f59e0b', badgeBg: '#fffbeb', badgeText: '#b45309', borderColor: '#fcd34d' },
+  rose: { dotColor: '#ef4444', badgeBg: '#fef2f2', badgeText: '#b91c1c', borderColor: '#fca5a5' },
+  maintenance: { dotColor: '#475569', badgeBg: '#f1f5f9', badgeText: '#334155', borderColor: '#94a3b8' },
+  paused: { dotColor: '#94a3b8', badgeBg: '#f8fafc', badgeText: '#475569', borderColor: '#cbd5e1' },
+};
+
+const isMaintenanceLocker = (locker) =>
+  locker.connectionStatus === 'MAINTENANCE' || locker.connection_status === 'MAINTENANCE';
+
+/** Chú giải bản đồ KHÁCH (và màn mạng lưới tủ của shipper) — khớp `getLockerStatusInfo`. */
+export const CUSTOMER_LEGEND = [
+  { color: PALETTE.emerald.dotColor, label: 'Còn chỗ' },
+  { color: PALETTE.rose.dotColor, label: 'Hết chỗ' },
+  { color: PALETTE.paused.dotColor, label: 'Tạm ngưng' },
+];
+
+/** Chú giải bản đồ ADMIN — khớp `getAdminLockerStatusInfo` và các nút lọc sức khoẻ. */
+export const ADMIN_LEGEND = [
+  { color: PALETTE.emerald.dotColor, label: 'Online' },
+  { color: PALETTE.amber.dotColor, label: 'Không rõ' },
+  { color: PALETTE.rose.dotColor, label: 'Mất kết nối' },
+  { color: PALETTE.maintenance.dotColor, label: 'Bảo trì 🔧' },
+];
+
+/**
+ * GĐ63 — trạng thái marker cho ADMIN: tô theo SỨC KHOẺ kết nối (cùng nguồn với nút lọc
+ * `🟢 Online / 🟡 Không rõ / 🔴 Mất kết nối`). `statusKey` = tone để bộ lọc so khớp trực tiếp.
+ * Bảo trì đứng trước: tủ cố tình khoá không được vẽ như tủ hỏng.
+ */
+export const getAdminLockerStatusInfo = (locker) => {
+  if (isMaintenanceLocker(locker)) {
+    return { statusKey: 'MAINTENANCE', label: 'Bảo trì', isMaintenance: true, ...PALETTE.maintenance };
+  }
+  const health = getLockerHealth(locker);
+  return { statusKey: health.tone, label: health.label, ...PALETTE[health.tone] };
+};
 
 const escapeHtml = (unsafe) => {
   if (unsafe == null) return '';
@@ -21,27 +74,21 @@ export const getLockerStatusInfo = (locker) => {
   // "mất kết nối" là tủ ĐANG CHẾT (heartbeat cũ). Nếu vẽ chung một màu đỏ thì admin không
   // phân biệt được "tôi vừa khoá tủ này" với "tủ này vừa hỏng".
   // Màu chọn: xám-xanh (slate/teal) — trung tính, khác hẳn đỏ cảnh báo.
-  if (locker.connectionStatus === 'MAINTENANCE' || locker.connection_status === 'MAINTENANCE') {
-    return {
-      statusKey: 'MAINTENANCE',
-      dotColor: '#64748b', // xám xanh: đang bảo trì (cố tình tắt)
-      label: 'Bảo trì',
-      badgeBg: '#f1f5f9',
-      badgeText: '#334155',
-      borderColor: '#94a3b8',
-      isMaintenance: true,
-    };
+  //
+  // GĐ63 — với KHÁCH, bảo trì và mất kết nối GỘP thành một trạng thái "Tạm ngưng" (xám nhạt):
+  // khách chỉ cần biết tủ có dùng được không. Nhãn phụ trong ngoặc vẫn nói lý do.
+  if (isMaintenanceLocker(locker)) {
+    return { statusKey: 'PAUSED', label: 'Tạm ngưng', isMaintenance: true, ...PALETTE.paused };
   }
-  const isOffline = locker.status === 'OFFLINE' || locker.connectionStatus === 'OFFLINE' || locker.connection_status === 'OFFLINE';
+  // GĐ63 — trước đây chỉ dựa `connectionStatus === 'OFFLINE'`, mà backend không bao giờ đặt
+  // giá trị đó (xem utils/lockerHealth.js) ⇒ màu xám không bao giờ hiện. Nay tủ THẬT im quá
+  // 60 phút (tone 'rose') cũng là "Tạm ngưng". Tủ ảo không có nhịp tim nên bỏ qua kiểm này.
+  const isOffline = locker.status === 'OFFLINE'
+    || locker.connectionStatus === 'OFFLINE'
+    || locker.connection_status === 'OFFLINE'
+    || getLockerHealth(locker).tone === 'rose';
   if (isOffline) {
-    return {
-      statusKey: 'OFFLINE',
-      dotColor: '#94a3b8', // ⚪ Xám: Mất kết nối
-      label: 'Mất kết nối',
-      badgeBg: '#f1f5f9',
-      badgeText: '#475569',
-      borderColor: '#cbd5e1',
-    };
+    return { statusKey: 'PAUSED', label: 'Tạm ngưng', ...PALETTE.paused };
   }
   const available = locker.availableCompartments ?? (
     Array.isArray(locker.compartments)
@@ -56,12 +103,13 @@ export const getLockerStatusInfo = (locker) => {
   // khớp ĐÚNG chuỗi `'AVAILABLE'`/`'FULL'`; đổi thành `'AVAILABLE_VIRTUAL'` từng làm chip "Rỗi"
   // chỉ còn 1 marker (mất cả 9 tủ ảo) và "Mất kết nối" ra 0 — hồi quy thật do GĐ12 gây ra, đã bị
   // `minh` bắt. Tủ ảo khác tủ thật ở NHÃN, không khác ở trạng thái sức chứa.
-  const virtualSuffix = locker.isVirtual === true ? ' (tủ ảo)' : '';
+  // GĐ65 — khách/shipper KHÔNG thấy chữ "tủ ảo" (docs/QUY-TAC-VIET-CHU.md, quy tắc 7); admin
+  // vẫn thấy "Online (tủ ảo)" qua `getAdminLockerStatusInfo`.
   if (available <= 0) {
     return {
       statusKey: 'FULL',
       dotColor: '#ef4444', // 🔴 Đỏ: Hết chỗ
-      label: 'Bận (Hết chỗ)' + virtualSuffix,
+      label: 'Hết chỗ',
       badgeBg: '#fef2f2',
       badgeText: '#b91c1c',
       borderColor: '#fca5a5',
@@ -70,7 +118,7 @@ export const getLockerStatusInfo = (locker) => {
   return {
     statusKey: 'AVAILABLE',
     dotColor: '#10b981', // 🟢 Xanh lá: Rỗi (Còn chỗ)
-    label: 'Rỗi (Còn chỗ)' + virtualSuffix,
+    label: 'Còn chỗ',
     badgeBg: '#f0fdf4',
     badgeText: '#15803d',
     borderColor: '#86efac',
@@ -106,6 +154,12 @@ export default function LockerMap({
   // bản đồ thì đứng yên — đúng lỗi user báo.
   userPos = null,
   routeInfo = null,
+  // GĐ63 — bộ màu theo vai trò. Mặc định là bộ của KHÁCH; ADMIN truyền
+  // `getAdminLockerStatusInfo` + `ADMIN_LEGEND` để chấm, popup và chú giải cùng một nghĩa.
+  getStatusInfo = getLockerStatusInfo,
+  legendItems = CUSTOMER_LEGEND,
+  // GĐ65 — toạ độ trong popup chỉ admin thấy (quy tắc 7).
+  showCoordinates = false,
 }) {
   const mapContainerRef = useRef(null);
   const mapInstanceRef = useRef(null);
@@ -139,7 +193,7 @@ export default function LockerMap({
         'https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}',
         {
           subdomains: ['0', '1', '2', '3'],
-          attribution: '&copy; Google Maps &mdash; Mạng Lưới Smart Locker PTIT',
+          attribution: '&copy; Google Maps',
           maxZoom: 20,
           crossOrigin: true,
         }
@@ -210,11 +264,11 @@ export default function LockerMap({
     markersRef.current.forEach((m) => m.remove());
     markersRef.current.clear();
 
-    // Vẽ markers mới với 3 mã màu động: 🟢 Xanh (Rỗi), 🔴 Đỏ (Bận), ⚪ Xám (Mất kết nối)
+    // Vẽ markers — màu do `getStatusInfo` của từng vai trò quyết định (GĐ63).
     lockers.forEach((locker) => {
       if (locker.latitude && locker.longitude) {
         const isSelected = locker.lockerId === selectedLockerId;
-        const statusInfo = getLockerStatusInfo(locker);
+        const statusInfo = getStatusInfo(locker);
         const availCount = locker.availableCompartments ?? 0;
         const totalCount = locker.totalCompartments ?? 3;
         // GĐ8 — badge tuỳ chọn (chỉ ADMIN truyền vào). Không truyền → `null` → HTML y hệt cũ.
@@ -271,7 +325,7 @@ export default function LockerMap({
                   display: inline-block;
                   box-shadow: 0 0 0 2px ${isSelected ? 'rgba(255,255,255,0.6)' : statusInfo.badgeBg};
                 "></span>
-                <span>${escapeHtml(locker.name || 'Trạm Tủ PTIT')}</span>
+                <span>${escapeHtml(locker.name || 'Tủ PTIT')}</span>
                 ${statusInfo.isMaintenance ? '<span title="Đang bảo trì" style="font-size:11px;">🔧</span>' : ''}
                 <span style="
                   font-size: 10px;
@@ -280,7 +334,7 @@ export default function LockerMap({
                   padding: 1px 7px;
                   border-radius: 9999px;
                   color: ${isSelected ? '#ffffff' : statusInfo.badgeText};
-                ">${availCount} Ngăn</span>
+                ">${availCount} trống</span>
               </div>
               <!-- Pin Point Tail -->
               <div style="
@@ -309,7 +363,7 @@ export default function LockerMap({
 
         popupContent.innerHTML = `
           <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px;">
-            <span style="font-weight: 700; font-size: 13px; color: #1e293b;">${escapeHtml(locker.name || 'Trạm Tủ PTIT')}</span>
+            <span style="font-weight: 700; font-size: 13px; color: #1e293b;">${escapeHtml(locker.name || 'Tủ PTIT')}</span>
             <span style="display: inline-flex; align-items: center; gap: 4px; font-size: 10px; font-weight: 600; padding: 2px 7px; border-radius: 9999px; background: ${statusInfo.badgeBg}; color: ${statusInfo.badgeText}; border: 1px solid ${statusInfo.borderColor};">
               <span style="width: 6px; height: 6px; border-radius: 9999px; background: ${statusInfo.dotColor};"></span>
               ${statusInfo.label}
@@ -319,12 +373,11 @@ export default function LockerMap({
             📍 ${escapeHtml(locker.address || 'Học viện CNBCVT, Hà Đông, Hà Nội')}
           </div>
           <div style="background: #f8fafc; border-radius: 8px; padding: 6px 10px; margin-bottom: 8px; font-size: 11px; border: 1px solid #e2e8f0; display: flex; justify-content: space-between;">
-            <span>Sức chứa: <b>${availCount} / ${totalCount}</b> ngăn</span>
-            <span style="color: #64748b; font-family: monospace;">WGS84: ${locker.latitude.toFixed(4)}, ${locker.longitude.toFixed(4)}</span>
+            <span>Ngăn trống: <b>${availCount} / ${totalCount}</b></span>
+            ${showCoordinates ? `<span style="color: #64748b; font-family: monospace;">${locker.latitude.toFixed(4)}, ${locker.longitude.toFixed(4)}</span>` : ''}
           </div>
           <div style="font-size: 10px; color: #94a3b8; margin-bottom: 10px; display: flex; justify-content: space-between;">
-            <span>Mã trạm: <b style="color: #0284c7; font-family: monospace;">${escapeHtml(locker.lockerId)}</b></span>
-            <span>Trạng thái: <b>${statusInfo.label}</b></span>
+            <span>Mã tủ: <b style="color: #0284c7; font-family: monospace;">${escapeHtml(locker.lockerId)}</b></span>
           </div>
         `;
 
@@ -393,7 +446,7 @@ export default function LockerMap({
     // GĐ8 — `getMarkerBadge` phải nằm trong dependency: badge (số đơn quá hạn) đổi thì marker
     // phải vẽ lại. `onPopupOpen` thì KHÔNG cần: nó chỉ là callback gắn sự kiện, đổi tham chiếu
     // không làm thay đổi nội dung marker.
-  }, [lockers, selectedLockerId, onSelectLocker, onActionClick, actionButtonLabel, getMarkerBadge]);
+  }, [lockers, selectedLockerId, onSelectLocker, onActionClick, actionButtonLabel, getMarkerBadge, getStatusInfo, showCoordinates]);
 
   /**
    * GĐ62 — VỊ TRÍ KHÁCH trên bản đồ.
@@ -549,7 +602,7 @@ export default function LockerMap({
       {/* Station Location Info Badge (Liquid Glass) */}
       <div className="absolute top-3 left-3 z-[400] liquid-glass-card border border-white/90 px-3.5 py-2 rounded-2xl text-xs font-mono font-semibold text-slate-800 flex items-center gap-2 shadow-lg pointer-events-none">
         <MapPin className="w-4 h-4 text-blue-600" />
-        <span>Bản đồ số GIS Mạng lưới Tủ PTIT (WGS84)</span>
+        <span>Bản đồ tủ PTIT</span>
       </div>
 
       {/* Recenter Button (iOS Pill Button) */}
@@ -562,20 +615,14 @@ export default function LockerMap({
         <span className="hidden sm:inline">Về trung tâm</span>
       </button>
 
-      {/* Legend Badge (Chú giải 3 màu Apple Capsule) */}
-      <div className="absolute bottom-3 left-3 z-[400] liquid-glass-card border border-white/90 px-4 py-2.5 rounded-2xl text-[11px] font-medium text-slate-700 flex items-center gap-3.5 shadow-lg pointer-events-none">
-        <span className="flex items-center gap-1.5">
-          <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block shadow-xs shadow-emerald-500/50"></span>
-          <span className="font-semibold text-slate-800">Rỗi (Còn chỗ)</span>
-        </span>
-        <span className="flex items-center gap-1.5">
-          <span className="w-2.5 h-2.5 rounded-full bg-red-500 inline-block shadow-xs shadow-red-500/50"></span>
-          <span className="font-semibold text-slate-800">Bận (Hết chỗ)</span>
-        </span>
-        <span className="flex items-center gap-1.5">
-          <span className="w-2.5 h-2.5 rounded-full bg-slate-400 inline-block"></span>
-          <span className="font-semibold text-slate-600">Mất kết nối</span>
-        </span>
+      {/* Chú giải — đọc từ `legendItems` để luôn khớp màu chấm của vai trò đang xem (GĐ63) */}
+      <div className="absolute bottom-3 left-3 z-[400] liquid-glass-card border border-white/90 px-4 py-2.5 rounded-2xl text-[11px] font-medium text-slate-700 flex flex-wrap items-center gap-x-3.5 gap-y-1 shadow-lg pointer-events-none max-w-[calc(100%-1.5rem)]">
+        {legendItems.map((item) => (
+          <span key={item.label} className="flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 rounded-full inline-block" style={{ background: item.color }}></span>
+            <span className="font-semibold text-slate-800">{item.label}</span>
+          </span>
+        ))}
       </div>
     </div>
   );
