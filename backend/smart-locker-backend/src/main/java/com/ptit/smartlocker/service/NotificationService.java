@@ -213,12 +213,15 @@ public class NotificationService {
         }
     }
 
-    /** Cửa đóng nhưng hàng còn trong tủ ⇒ khách. */
+    /**
+     * Cửa đóng nhưng hàng còn trong tủ ⇒ khách. GĐ76 — chỉ báo "quên lấy hàng", không gắn
+     * `method` (trước là "qr") và không nhắc "mã mới": khách phải nhận lại từ đầu tại tủ.
+     */
     public void pickupLeftBehind(Order order, String message) {
         try {
             if (order == null) return;
-            notify(PICKUP_LEFT_BEHIND, order.getCustomerPhone(), null, order.getOrderId(), "qr",
-                    "Bạn quên lấy hàng — dùng mã mới", message);
+            notify(PICKUP_LEFT_BEHIND, order.getCustomerPhone(), null, order.getOrderId(), null,
+                    "Bạn quên lấy hàng", message);
         } catch (RuntimeException ex) {
             log.warn("pickupLeftBehind: {}", ex.toString());
         }

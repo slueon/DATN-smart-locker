@@ -182,7 +182,7 @@ export default function ShipperRecallTab({ currentUser, onNavigateToDeposit }) {
       }
     } catch (err) {
       console.warn('[ShipperRecallTab] Không tải được đơn quá hạn được phân công:', err?.message);
-      setOverdueLoadError(err?.response?.data?.message || 'Không tải được danh sách đơn được phân công. Vui lòng thử lại.');
+      setOverdueLoadError(err?.response?.data?.message || 'Không tải được danh sách đơn. Thử lại sau.');
       setOrders([]);
       setSelectedRecallOrderId(null);
     }
@@ -206,7 +206,7 @@ export default function ShipperRecallTab({ currentUser, onNavigateToDeposit }) {
     const handleOverdueDetected = (e) => {
       loadOrders();
       if (e.detail?.count > 0) {
-        setAlertNotice(`Phát hiện ${e.detail.count} bưu kiện vừa quá hạn lưu kho tại trạm tủ!`);
+        setAlertNotice(`Có ${e.detail.count} kiện vừa quá hạn.`);
       }
     };
 
@@ -251,14 +251,14 @@ export default function ShipperRecallTab({ currentUser, onNavigateToDeposit }) {
       const ma = res?.data?.data?.dynamicToken;
       if (!ma) {
         // API trả 200 nhưng thiếu mã ⇒ báo lỗi thật, KHÔNG bịa mã thay thế.
-        setTokenError('Máy chủ không trả về mã QR. Vui lòng thử lại.');
+        setTokenError('Chưa lấy được mã QR. Thử lại.');
         return;
       }
       setDynamicToken(ma);
       setShowQrModal(true);
     } catch (err) {
       // Hiện nguyên văn message backend; không báo thành công giả.
-      setTokenError(err?.response?.data?.message || 'Không lấy được mã QR shipper. Vui lòng thử lại.');
+      setTokenError(err?.response?.data?.message || 'Không lấy được mã QR. Thử lại.');
     } finally {
       setTokenLoading(false);
     }
@@ -310,12 +310,12 @@ export default function ShipperRecallTab({ currentUser, onNavigateToDeposit }) {
       const don = res?.data?.data;
       if (!don?.orderId) {
         // 200 nhưng thiếu dữ liệu ⇒ báo lỗi thật, không bịa mã đơn.
-        setTaoDonMsg({ type: 'error', text: 'Máy chủ không trả về mã đơn. Vui lòng thử lại.' });
+        setTaoDonMsg({ type: 'error', text: 'Chưa tạo được đơn. Thử lại.' });
         return;
       }
       setTaoDonMsg({
         type: 'success',
-        text: `Đã tạo đơn quá hạn ${don.orderId} — ngăn #${don.compartmentIndex} của ${don.lockerName}.`,
+        text: `Đã tạo đơn ${don.orderId} ở ngăn #${don.compartmentIndex}, ${don.lockerName}.`,
       });
       setShowThemDon(false);
       // Nạp lại danh sách rồi chọn đơn mới. `loadOrders` tự chọn `overdue[0]` khi đơn đang chọn
@@ -330,7 +330,7 @@ export default function ShipperRecallTab({ currentUser, onNavigateToDeposit }) {
       // Hiện nguyên văn message backend: 409 "không còn ngăn trống" / "tủ đang bảo trì" rất rõ nghĩa.
       setTaoDonMsg({
         type: 'error',
-        text: err?.response?.data?.message || 'Không tạo được đơn quá hạn. Vui lòng thử lại.',
+        text: err?.response?.data?.message || 'Không tạo được đơn. Thử lại.',
       });
     } finally {
       setTaoDonBusy(false);
@@ -398,7 +398,7 @@ export default function ShipperRecallTab({ currentUser, onNavigateToDeposit }) {
           events.forEach((e) => processedKioskSeqRef.current.add(e.seq));
           // Giữ ẩn nút + nói rõ lý do (backend đã viết sẵn câu tiếng Việt trong `message`).
           setShipperVerified(false);
-          setVerifyRejectedReason(rejected.message || 'Xác thực shipper không thành công.');
+          setVerifyRejectedReason(rejected.message || 'Quét mã QR không thành công.');
         }
 
         // GĐ44 — mốc `seq` dùng `useRef`, KHÔNG dùng state.
@@ -510,7 +510,7 @@ export default function ShipperRecallTab({ currentUser, onNavigateToDeposit }) {
       await shipperApi.openForRecall(activeRecallOrder.orderId, dynamicToken);
     } catch (e) {
       message = e?.response?.data?.message
-        || 'Không gửi được lệnh mở cửa tới tủ. Cửa VẪN ĐANG ĐÓNG — vui lòng thử lại.';
+        || 'Chưa mở được cửa. Thử lại.';
     } finally {
       setOpeningDoor(false);
     }
@@ -548,7 +548,7 @@ export default function ShipperRecallTab({ currentUser, onNavigateToDeposit }) {
       } catch (e) {
         setFailsafeMessage(
           e?.response?.data?.message
-            || 'Không thu hồi được qua máy chủ. Kiện hàng VẪN trong tủ — vui lòng thử lại.'
+            || 'Chưa thu hồi được, hàng vẫn trong tủ. Thử lại.'
         );
         // T13 (review 2026-11) — 'PENDING' không phải phase nào giao diện vẽ ⇒ bảng điều khiển trống
         // trơn, không nút, không lỗi. FAILSAFE_ERROR hiện banner lỗi + nút thử lại (cùng khối DOOR_OPEN).
@@ -595,7 +595,7 @@ export default function ShipperRecallTab({ currentUser, onNavigateToDeposit }) {
       setDoorSensorState('OPEN');
       setRecallPhase('FAILSAFE_ERROR');
       setFailsafeMessage(
-        `CHƯA LẤY BƯU KIỆN! Cảm biến Loadcell HX711 phát hiện vật nặng ${currentWeight} kg (> 0.05 kg) trong ngăn. Hệ thống đã tự động bung mở lại chốt Solenoid ngăn #${activeRecallOrder.compartmentIndex}. Vui lòng lấy kiện hàng ra!`
+        `Hàng vẫn còn trong ngăn #${activeRecallOrder.compartmentIndex}. Cửa đã mở lại, hãy lấy hàng ra.`
       );
     }, 1000);
   };
@@ -623,16 +623,16 @@ export default function ShipperRecallTab({ currentUser, onNavigateToDeposit }) {
         <div className="space-y-2 max-w-xl">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-bold bg-rose-500/15 text-rose-700 border border-rose-500/20 backdrop-blur-md">
             <AlertTriangle className="w-3.5 h-3.5 text-rose-600 animate-pulse" />
-            <span>Đơn Quá Hạn Lưu Kho</span>
+            <span>Quá hạn lưu kho</span>
           </div>
           <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900">
-            Thu Hồi Hàng Quá Hạn
+            Thu hồi hàng
           </h2>
         </div>
 
         <div className="flex flex-col sm:flex-row items-center gap-4 shrink-0">
           <div className="text-center sm:text-right bg-white/60 backdrop-blur-md px-4 py-2.5 rounded-2xl border border-white/80 shadow-2xs">
-            <span className="text-[11px] text-slate-500 block font-semibold">Bưu kiện cần thu hồi</span>
+            <span className="text-[11px] text-slate-500 block font-semibold">Cần thu hồi</span>
             <span className="text-2xl font-extrabold text-rose-600 font-mono">
               {overdueOrders.length} kiện
             </span>
@@ -643,7 +643,7 @@ export default function ShipperRecallTab({ currentUser, onNavigateToDeposit }) {
             className="ios-btn bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-bold px-5 py-3 rounded-2xl text-xs shadow-lg shadow-amber-500/25 flex items-center gap-2 cursor-pointer transition whitespace-nowrap active:scale-95 border border-amber-400/30 disabled:opacity-60 disabled:cursor-not-allowed"
           >
             <QrCode className="w-4 h-4" />
-            <span>{tokenLoading ? 'Đang lấy mã…' : 'Mã QR Shipper'}</span>
+            <span>{tokenLoading ? 'Đang lấy mã…' : 'Mã QR shipper'}</span>
           </button>
         </div>
       </div>
@@ -662,7 +662,7 @@ export default function ShipperRecallTab({ currentUser, onNavigateToDeposit }) {
         <div className="lg:col-span-5 space-y-3">
           <div className="flex items-center justify-between px-1 gap-2">
             <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">
-              Danh Sách Quá Hạn ({filteredOverdue.length})
+              Đơn quá hạn ({filteredOverdue.length})
             </span>
             <div className="flex items-center gap-2">
               <select
@@ -670,7 +670,7 @@ export default function ShipperRecallTab({ currentUser, onNavigateToDeposit }) {
                 onChange={(e) => setSelectedLockerFilter(e.target.value)}
                 className="text-xs bg-white/80 backdrop-blur-md border border-white/90 rounded-xl px-3 py-1.5 text-slate-700 font-semibold focus:outline-none focus:ring-2 focus:ring-rose-500/30 shadow-xs cursor-pointer max-w-[150px] truncate"
               >
-                <option value="ALL">📍 Tất cả trạm</option>
+                <option value="ALL">📍 Tất cả tủ</option>
                 {allLockers.map((lk) => (
                   <option key={lk.lockerId} value={lk.lockerId}>
                     {lk.name.replace('Tủ Giao Nhận ', '')}
@@ -681,7 +681,7 @@ export default function ShipperRecallTab({ currentUser, onNavigateToDeposit }) {
               <button
                 type="button"
                 onClick={handleOpenThemDon}
-                title="Tạo một đơn quá hạn để thử luồng thu hồi"
+                title="Tạo đơn quá hạn để thử"
                 className="text-xs font-bold px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white shadow-xs flex items-center gap-1 cursor-pointer whitespace-nowrap transition active:scale-95"
               >
                 <Plus className="w-3.5 h-3.5" />
@@ -701,7 +701,7 @@ export default function ShipperRecallTab({ currentUser, onNavigateToDeposit }) {
             <div className="p-4 rounded-2xl bg-white border border-rose-200 shadow-sm space-y-3">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                  <PackageX className="w-4 h-4 text-rose-600" /> Tạo đơn quá hạn (thử luồng thu hồi)
+                  <PackageX className="w-4 h-4 text-rose-600" /> Tạo đơn quá hạn thử
                 </span>
                 <button
                   type="button"
@@ -715,7 +715,7 @@ export default function ShipperRecallTab({ currentUser, onNavigateToDeposit }) {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <label className="block">
-                  <span className="text-[11px] font-bold text-slate-600 block mb-1">Trạm tủ</span>
+                  <span className="text-[11px] font-bold text-slate-600 block mb-1">Tủ</span>
                   <select
                     value={taoDonLockerId}
                     onChange={(e) => setTaoDonLockerId(e.target.value)}
@@ -724,7 +724,7 @@ export default function ShipperRecallTab({ currentUser, onNavigateToDeposit }) {
                     {allLockers.length === 0 && <option value="LOCKER_HN_01">LOCKER_HN_01</option>}
                     {allLockers.map((lk) => (
                       <option key={lk.lockerId} value={lk.lockerId}>
-                        {lk.name} ({lk.lockerId})
+                        {lk.name}
                       </option>
                     ))}
                   </select>
@@ -737,7 +737,7 @@ export default function ShipperRecallTab({ currentUser, onNavigateToDeposit }) {
                     className="w-full text-xs bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-slate-800 font-semibold focus:outline-none focus:ring-2 focus:ring-rose-500/30 cursor-pointer"
                   >
                     {customerOptions.length === 0 && (
-                      <option value="">Khách mặc định (khachhang)</option>
+                      <option value="">Khách mặc định</option>
                     )}
                     {customerOptions.map((c) => (
                       <option key={c.userId} value={c.username || String(c.userId)}>
@@ -750,8 +750,7 @@ export default function ShipperRecallTab({ currentUser, onNavigateToDeposit }) {
 
               <div className="flex items-center justify-between gap-2">
                 <p className="text-[11px] text-slate-600 leading-snug">
-                  Đơn được tạo ở trạng thái <strong>quá hạn</strong> trên một ngăn trống.
-                  Cân nặng giữ nguyên số cảm biến (không gõ tay).
+                  Đơn được đặt vào một ngăn trống.
                 </p>
                 <button
                   type="button"
@@ -785,7 +784,6 @@ export default function ShipperRecallTab({ currentUser, onNavigateToDeposit }) {
               <div className="liquid-glass-card p-10 rounded-3xl border border-white/90 text-center shadow-sm">
                 <CheckCircle2 className="w-10 h-10 text-emerald-500 mx-auto mb-2" />
                 <h4 className="font-bold text-slate-800 text-sm">Không còn đơn quá hạn</h4>
-                <p className="text-xs text-slate-500 mt-1">Toàn bộ ngăn tủ đang vận hành đúng tiến độ lưu kho.</p>
               </div>
             ) : (
               filteredOverdue.map((ord) => {
@@ -850,7 +848,7 @@ export default function ShipperRecallTab({ currentUser, onNavigateToDeposit }) {
               ? 4
               : 3;
             const buoc = [
-              { n: 1, nhan: 'Chọn đơn quá hạn' },
+              { n: 1, nhan: 'Chọn đơn' },
               { n: 2, nhan: 'Quét QR shipper' },
               { n: 3, nhan: 'Mở cửa ngăn' },
               { n: 4, nhan: 'Lấy hàng & đóng cửa' },
@@ -918,15 +916,15 @@ export default function ShipperRecallTab({ currentUser, onNavigateToDeposit }) {
                   <div className="flex items-center gap-3">
                     <CheckCircle2 className="w-7 h-7" />
                     <div>
-                      <h4 className="font-extrabold text-sm">Thu Hồi & Giải Phóng Ngăn Tủ Thành Công!</h4>
+                      <h4 className="font-extrabold text-sm">Thu hồi thành công</h4>
                       <p className="text-xs opacity-95">
-                        Kiện {successRecallInfo.orderId} tại Ngăn #{successRecallInfo.compartmentIndex} đã được giải phóng thành EMPTY.
+                        Ngăn #{successRecallInfo.compartmentIndex} đã trống.
                       </p>
                     </div>
                   </div>
                   {/* GĐ49c — BỎ "Zero-Touch" (thuật ngữ tiếng Anh không rõ nghĩa với người dùng). */}
                   <span className="text-xs bg-white/20 font-mono px-3 py-1 rounded-xl border border-white/30 font-bold">
-                    Đã thu hồi ✓
+                    {successRecallInfo.orderId}
                   </span>
                 </div>
               )}
@@ -936,7 +934,7 @@ export default function ShipperRecallTab({ currentUser, onNavigateToDeposit }) {
                 <div className="p-4 rounded-2xl bg-rose-50/90 backdrop-blur-md border border-rose-400 text-rose-900 shadow-xl shadow-rose-500/10 animate-in shake duration-300 space-y-2">
                   <div className="flex items-center gap-2 text-rose-700 font-bold text-xs uppercase">
                     <AlertTriangle className="w-5 h-5 shrink-0" />
-                    <span>Cảnh Báo Fail-Safe Tự Động Kích Hoạt</span>
+                    <span>Thu hồi chưa xong</span>
                   </div>
                   <p className="text-xs leading-relaxed font-semibold">
                     {failsafeMessage}
@@ -948,7 +946,7 @@ export default function ShipperRecallTab({ currentUser, onNavigateToDeposit }) {
               <div className="p-5 rounded-3xl liquid-glass-subtle border border-white/80 space-y-4">
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-bold text-slate-800 uppercase tracking-wider">
-                    Bảng Điều Khiển Thu Hồi 1-Chạm
+                    Thao tác thu hồi
                   </span>
                 </div>
 
@@ -969,8 +967,8 @@ export default function ShipperRecallTab({ currentUser, onNavigateToDeposit }) {
                         <Unlock className="w-4 h-4" />
                         <span>
                           {openingDoor
-                            ? 'Đang gửi lệnh mở cửa…'
-                            : `Mở Cửa Ngăn #${activeRecallOrder.compartmentIndex}`}
+                            ? 'Đang mở cửa…'
+                            : `Mở cửa ngăn #${activeRecallOrder.compartmentIndex}`}
                         </span>
                       </button>
                       {doorOpenError && (
@@ -985,10 +983,10 @@ export default function ShipperRecallTab({ currentUser, onNavigateToDeposit }) {
                     <div className="p-4 rounded-2xl bg-slate-50 border-2 border-dashed border-slate-300 text-center space-y-2">
                       <Lock className="w-6 h-6 text-slate-400 mx-auto" />
                       <p className="text-xs font-bold text-slate-700">
-                        Quét mã QR Shipper tại tủ để mở khoá thao tác thu hồi
+                        Quét mã QR shipper tại tủ để bắt đầu
                       </p>
                       <p className="text-[11px] text-slate-500">
-                        Đang chờ xác thực tại tủ…
+                        Đang chờ quét mã…
                       </p>
                       {verifyRejectedReason && (
                         <p className="text-[11px] font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-2.5 py-1.5">
@@ -1003,7 +1001,7 @@ export default function ShipperRecallTab({ currentUser, onNavigateToDeposit }) {
                   <div className="space-y-3">
                     <div className="p-3.5 bg-amber-50/90 backdrop-blur-md rounded-2xl border border-amber-200 text-xs text-amber-900 font-medium flex items-center gap-2.5">
                       <DoorOpen className="w-4 h-4 text-amber-600 shrink-0" />
-                      <span>Lấy kiện hàng ra và đẩy sập cánh cửa.</span>
+                      <span>Lấy hàng ra rồi đóng cửa.</span>
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1012,7 +1010,7 @@ export default function ShipperRecallTab({ currentUser, onNavigateToDeposit }) {
                         className="ios-btn bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white font-bold py-3.5 px-4 rounded-2xl text-xs transition shadow-lg shadow-emerald-500/25 flex items-center justify-center gap-2 cursor-pointer border border-emerald-400/30"
                       >
                         <Check className="w-4 h-4" />
-                        <span>Đã Lấy Hàng & Đóng Cửa</span>
+                        <span>Đã lấy hàng & đóng cửa</span>
                       </button>
 
                     </div>
@@ -1022,7 +1020,7 @@ export default function ShipperRecallTab({ currentUser, onNavigateToDeposit }) {
                 {recallPhase === 'PROCESSING' && (
                   <div className="py-6 text-center space-y-2">
                     <RefreshCw className="w-7 h-7 text-blue-600 animate-spin mx-auto" />
-                    <p className="text-xs font-bold text-slate-800">Đang kiểm tra cảm biến...</p>
+                    <p className="text-xs font-bold text-slate-800">Đang kiểm tra ngăn…</p>
                   </div>
                 )}
               </div>
@@ -1043,8 +1041,8 @@ export default function ShipperRecallTab({ currentUser, onNavigateToDeposit }) {
           ) : (
             <div className="liquid-glass-card rounded-3xl border border-white/90 p-12 text-center shadow-lg">
               <PackageX className="w-12 h-12 text-slate-300 mx-auto mb-2" />
-              <h4 className="font-bold text-slate-800 text-sm">Chưa chọn đơn hàng quá hạn</h4>
-              <p className="text-xs text-slate-500 mt-1">Chọn đơn quá hạn bên danh sách để kích hoạt quy trình thu hồi.</p>
+              <h4 className="font-bold text-slate-800 text-sm">Chưa chọn đơn</h4>
+              <p className="text-xs text-slate-500 mt-1">Chọn một đơn ở cột bên trái để bắt đầu.</p>
             </div>
           )}
         </div>
@@ -1065,7 +1063,7 @@ export default function ShipperRecallTab({ currentUser, onNavigateToDeposit }) {
               <Truck className="w-7 h-7" />
             </div>
 
-            <h3 className="text-base font-bold text-slate-900">Mã QR Định Danh Shipper</h3>
+            <h3 className="text-base font-bold text-slate-900">Mã QR shipper</h3>
             <p className="text-xs text-slate-500 mt-1">
               Tài khoản: <strong className="text-slate-900">{currentUser?.fullName}</strong>
             </p>

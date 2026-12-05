@@ -184,7 +184,7 @@ export default function AdminTab({ currentUser }) {
     } catch (err) {
       setLogsError(
         err?.response?.data?.message
-          || 'Không tải được lịch sử mở tủ. Kiểm tra quyền ADMIN và backend.'
+          || 'Không tải được lịch sử. Thử tải lại.'
       );
       setCommandLogs([]);
     } finally {
@@ -243,7 +243,7 @@ export default function AdminTab({ currentUser }) {
     } catch (err) {
       // Review 2026-11 — lỗi thì GIỮ danh sách cũ và báo lỗi; không thay bằng dữ liệu giả.
       setUserMsg({
-        text: err?.response?.data?.message || 'Không tải được danh sách tài khoản từ máy chủ. Vui lòng thử lại.',
+        text: err?.response?.data?.message || 'Không tải được danh sách tài khoản. Thử lại.',
         type: 'error',
       });
     } finally {
@@ -283,7 +283,7 @@ export default function AdminTab({ currentUser }) {
     event.preventDefault();
     setOrderMessage(null);
     if (!orderForm.customerUsername || !orderForm.lockerId) {
-      setOrderMessage({ type: 'error', text: 'Chọn khách hàng và tủ đích.' });
+      setOrderMessage({ type: 'error', text: 'Chọn khách hàng và tủ nhận.' });
       return;
     }
     setOrderBusy(true);
@@ -299,14 +299,14 @@ export default function AdminTab({ currentUser }) {
         paymentStatus: 'PAID',
       });
       if (!res?.data?.success) {
-        setOrderMessage({ type: 'error', text: res?.data?.message || 'Không thể tạo đơn.' });
+        setOrderMessage({ type: 'error', text: res?.data?.message || 'Không tạo được đơn. Thử lại.' });
         return;
       }
       setOrderMessage({
         type: 'success',
         text: `Đã tạo ${res.data.data.orderId}${res.data.data.assignedShipperUsername
-          ? ` và phân công cho ${res.data.data.assignedShipperUsername}.`
-          : '. Đơn chưa được phân công.'}`,
+          ? `, giao cho ${res.data.data.assignedShipperUsername}.`
+          : ', chưa phân công.'}`,
       });
       setOrderForm((prev) => ({
         ...prev,
@@ -316,7 +316,7 @@ export default function AdminTab({ currentUser }) {
     } catch (err) {
       setOrderMessage({
         type: 'error',
-        text: err?.response?.data?.message || 'Không thể tạo đơn.',
+        text: err?.response?.data?.message || 'Không tạo được đơn. Thử lại.',
       });
     } finally {
       setOrderBusy(false);
@@ -333,12 +333,12 @@ export default function AdminTab({ currentUser }) {
         setOrderMessage({ type: 'success', text: `Đã phân công đơn ${orderId}.` });
         refreshAllData();
       } else {
-        setOrderMessage({ type: 'error', text: res?.data?.message || 'Không thể phân công.' });
+        setOrderMessage({ type: 'error', text: res?.data?.message || 'Không phân công được. Thử lại.' });
       }
     } catch (err) {
       setOrderMessage({
         type: 'error',
-        text: err?.response?.data?.message || 'Không thể phân công đơn.',
+        text: err?.response?.data?.message || 'Không phân công được. Thử lại.',
       });
     } finally {
       setAssigningOrderId(null);
@@ -354,12 +354,12 @@ export default function AdminTab({ currentUser }) {
         setOrderMessage({ type: 'success', text: `Đã xoá đơn ${orderId}.` });
         refreshAllData();
       } else {
-        setOrderMessage({ type: 'error', text: res?.data?.message || 'Không thể xoá đơn.' });
+        setOrderMessage({ type: 'error', text: res?.data?.message || 'Không xoá được đơn. Thử lại.' });
       }
     } catch (err) {
       setOrderMessage({
         type: 'error',
-        text: err?.response?.data?.message || 'Không thể xoá đơn.',
+        text: err?.response?.data?.message || 'Không xoá được đơn. Thử lại.',
       });
     } finally {
       setAssigningOrderId(null);
@@ -388,7 +388,7 @@ export default function AdminTab({ currentUser }) {
       });
 
       if (res.data?.success) {
-        setUserMsg({ text: `Cấp tài khoản ${newRole} cho '${newFullName}' thành công!`, type: 'success' });
+        setUserMsg({ text: `Đã cấp tài khoản cho ${newFullName}.`, type: 'success' });
         setNewFullName('');
         setNewPhone('');
         setNewUsername('');
@@ -397,12 +397,12 @@ export default function AdminTab({ currentUser }) {
         return;
       }
       setUserMsg({
-        text: res.data?.message || 'Máy chủ không tạo được tài khoản.',
+        text: res.data?.message || 'Không tạo được tài khoản. Thử lại.',
         type: 'error',
       });
     } catch (err) {
       setUserMsg({
-        text: err?.response?.data?.message || err?.message || 'Không kết nối được máy chủ, tài khoản CHƯA được tạo.',
+        text: err?.response?.data?.message || err?.message || 'Mất kết nối, tài khoản chưa được tạo.',
         type: 'error',
       });
     } finally {
@@ -417,7 +417,7 @@ export default function AdminTab({ currentUser }) {
     try {
       const res = await authApi.updateUserRole(user.id, role);
       if (!res.data?.success || !res.data?.data) {
-        setUserMsg({ text: res.data?.message || 'Máy chủ không cập nhật được vai trò.', type: 'error' });
+        setUserMsg({ text: res.data?.message || 'Không đổi được vai trò. Thử lại.', type: 'error' });
         return;
       }
 
@@ -428,10 +428,10 @@ export default function AdminTab({ currentUser }) {
           ? updated.filter((item) => item.id !== user.id)
           : updated;
       });
-      setUserMsg({ text: `Đã cập nhật vai trò tài khoản '${user.username}'.`, type: 'success' });
+      setUserMsg({ text: `Đã đổi vai trò của ${user.username}.`, type: 'success' });
     } catch (err) {
       setUserMsg({
-        text: err?.response?.data?.message || err?.message || 'Không thể cập nhật vai trò.',
+        text: err?.response?.data?.message || err?.message || 'Không đổi được vai trò. Thử lại.',
         type: 'error',
       });
     } finally {
@@ -447,16 +447,16 @@ export default function AdminTab({ currentUser }) {
     try {
       const res = await authApi.deleteUser(user.id);
       if (!res.data?.success) {
-        setUserMsg({ text: res.data?.message || 'Máy chủ không xóa được tài khoản.', type: 'error' });
+        setUserMsg({ text: res.data?.message || 'Không xóa được tài khoản. Thử lại.', type: 'error' });
         return;
       }
 
       setUsers((previous) => previous.filter((item) => item.id !== user.id));
       setPendingDeleteUser(null);
-      setUserMsg({ text: `Đã xóa tài khoản '${user.username}'. Lịch sử đơn hàng được giữ nguyên.`, type: 'success' });
+      setUserMsg({ text: `Đã xóa tài khoản ${user.username}. Đơn cũ vẫn được giữ.`, type: 'success' });
     } catch (err) {
       setUserMsg({
-        text: err?.response?.data?.message || err?.message || 'Không thể xóa tài khoản.',
+        text: err?.response?.data?.message || err?.message || 'Không xóa được tài khoản. Thử lại.',
         type: 'error',
       });
     } finally {
@@ -497,12 +497,12 @@ export default function AdminTab({ currentUser }) {
     if (ok) {
       setUnlockResult({
         type: 'success',
-        text: `Đã gửi lệnh mở khoá Solenoid Ngăn #${compIndex} của ${lockerId} tới máy chủ.`,
+        text: `Đã gửi lệnh mở ngăn #${compIndex} tủ ${lockerId}.`,
       });
     } else {
       setUnlockResult({
         type: 'error',
-        text: `KHÔNG mở được Ngăn #${compIndex}. Máy chủ từ chối hoặc không gửi được lệnh. Cửa tủ VẪN ĐANG ĐÓNG.`,
+        text: `Không mở được ngăn #${compIndex}. Cửa vẫn đóng, thử lại.`,
       });
     }
     setUnlockBusyLocal(false);
@@ -528,7 +528,7 @@ export default function AdminTab({ currentUser }) {
     } catch (err) {
       setMaintenanceResult({
         type: 'error',
-        text: err?.response?.data?.message || 'Không thực hiện được bảo trì.',
+        text: err?.response?.data?.message || 'Không đổi được chế độ bảo trì. Thử lại.',
       });
     } finally {
       setMaintenanceBusy(false);
@@ -549,10 +549,10 @@ export default function AdminTab({ currentUser }) {
     try {
       const res = await adminApi.scanOverdue();
       const changed = res?.data?.data ?? 0;
-      setCronMsg(`Đã quét lúc ${new Date().toLocaleTimeString('vi-VN')} — ${changed} đơn vừa chuyển sang OVERDUE. (Hệ thống cũng tự chạy ngầm mỗi 10 phút.)`);
+      setCronMsg(`Đã quét lúc ${new Date().toLocaleTimeString('vi-VN')}: ${changed} đơn mới quá hạn. Hệ thống tự quét mỗi 10 phút.`);
       await refreshAllData();
     } catch (err) {
-      setCronMsg(err?.response?.data?.message || 'Không quét được đơn quá hạn. Kiểm tra đăng nhập ADMIN và backend.');
+      setCronMsg(err?.response?.data?.message || 'Không quét được. Thử lại sau.');
     } finally {
       setCronRunning(false);
     }
@@ -569,15 +569,15 @@ export default function AdminTab({ currentUser }) {
   const getCompartmentBadge = (status) => {
     switch (status) {
       case 'EMPTY':
-        return <span className="bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded text-[10px] font-bold">TRỐNG</span>;
+        return <span className="bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded text-[10px] font-bold">Trống</span>;
       case 'RESERVED':
-        return <span className="bg-blue-50 text-blue-700 border border-blue-200 px-2 py-0.5 rounded text-[10px] font-bold">ĐÃ GIỮ CHỖ</span>;
+        return <span className="bg-blue-50 text-blue-700 border border-blue-200 px-2 py-0.5 rounded text-[10px] font-bold">Đã giữ chỗ</span>;
       case 'PENDING_OPENED':
-        return <span className="bg-violet-50 text-violet-700 border border-violet-200 px-2 py-0.5 rounded text-[10px] font-bold">ĐANG NẠP HÀNG</span>;
+        return <span className="bg-violet-50 text-violet-700 border border-violet-200 px-2 py-0.5 rounded text-[10px] font-bold">Đang nạp hàng</span>;
       case 'OCCUPIED':
-        return <span className="bg-amber-50 text-amber-700 border border-amber-200 px-2 py-0.5 rounded text-[10px] font-bold">CÓ BƯU KIỆN</span>;
+        return <span className="bg-amber-50 text-amber-700 border border-amber-200 px-2 py-0.5 rounded text-[10px] font-bold">Có hàng</span>;
       case 'OVERDUE':
-        return <span className="bg-rose-50 text-rose-700 border border-rose-200 px-2 py-0.5 rounded text-[10px] font-bold">QUÁ HẠN</span>;
+        return <span className="bg-rose-50 text-rose-700 border border-rose-200 px-2 py-0.5 rounded text-[10px] font-bold">Quá hạn</span>;
       default:
         return <span className="bg-slate-100 text-slate-700 px-2 py-0.5 rounded text-[10px] font-medium">{status}</span>;
     }
@@ -629,7 +629,7 @@ export default function AdminTab({ currentUser }) {
         <div>
           <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight flex items-center gap-2">
             <Shield className="w-6 h-6 text-purple-600" />
-            Bảng Điều Khiển KPI & Giám Sát Vận Hành
+            Trung tâm quản trị
           </h1>
         </div>
       </div>
@@ -675,7 +675,7 @@ export default function AdminTab({ currentUser }) {
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="liquid-glass-card p-5 sm:p-6 rounded-3xl border border-white/90 shadow-md relative overflow-hidden">
               <div className="flex justify-between items-center text-xs font-bold text-slate-600 uppercase tracking-wider">
-                <span>Tỷ lệ lấp đầy tủ</span>              </div>
+                <span>Tỷ lệ lấp đầy</span>              </div>
               <div className="text-3xl font-extrabold text-slate-900 mt-2 font-mono">
                 {kpi.occupancyRate}%
               </div>
@@ -689,10 +689,10 @@ export default function AdminTab({ currentUser }) {
 
             <div className="liquid-glass-card p-5 sm:p-6 rounded-3xl border border-white/90 shadow-md">
               <div className="text-xs font-bold text-slate-600 uppercase tracking-wider">
-                Hạ tầng Tủ & Ngăn
+                Tủ và ngăn
               </div>
               <div className="text-3xl font-extrabold text-slate-900 mt-2 font-mono">
-                {kpi.totalLockers} <span className="text-base text-slate-600 font-normal">Trạm</span> / {kpi.totalSlots} <span className="text-base text-slate-600 font-normal">Ngăn</span>
+                {kpi.totalLockers} <span className="text-base text-slate-600 font-normal">tủ</span> / {kpi.totalSlots} <span className="text-base text-slate-600 font-normal">ngăn</span>
               </div>
               {/* GĐ49d — THAY "100% Cảm biến kết nối ổn định". Câu cũ là số gõ cứng, và nó nói
                   ngược màn hình ngay bên cạnh (HN_01 lúc đó đang "Mất kết nối · 1 giờ trước").
@@ -707,23 +707,23 @@ export default function AdminTab({ currentUser }) {
                   <strong className={realLockers.length > 0 && realOnline === realLockers.length ? 'text-emerald-700' : 'text-amber-700'}>
                     {realOnline}/{realLockers.length}
                   </strong>
-                  {' '}tủ thật có nhịp tim &lt; 5 phút
+                  {' '}tủ thật đang online
                 </span>
               </div>
             </div>
 
             <div className="liquid-glass-card p-5 sm:p-6 rounded-3xl border border-white/90 shadow-md">
               <div className="text-xs font-bold text-slate-600 uppercase tracking-wider">
-                Lượt giao hoàn tất
+                Đã giao
               </div>
               <div className="text-3xl font-extrabold text-emerald-600 mt-2 font-mono">
-                {kpi.deliveredCount} <span className="text-base text-slate-600 font-normal">Đơn</span>
+                {kpi.deliveredCount} <span className="text-base text-slate-600 font-normal">đơn</span>
               </div>
               {/* GĐ49d — THAY "Tỷ lệ mở khóa đúng hạn: 98.5%" (số gõ cứng, không nguồn).
                   Nay là tỷ lệ hoàn tất tính từ danh sách đơn admin vừa tải. */}
               <div className="text-xs text-slate-600 mt-2.5 font-medium">
-                Tỷ lệ hoàn tất: <strong className="text-slate-800 font-mono">{completionRate}%</strong>
-                <span className="text-slate-600"> ({kpi.deliveredCount}/{orders.length} đơn)</span>
+                Hoàn tất: <strong className="text-slate-800 font-mono">{completionRate}%</strong>
+                <span className="text-slate-600"> trên {orders.length} đơn</span>
               </div>
             </div>
 
@@ -735,19 +735,19 @@ export default function AdminTab({ currentUser }) {
               chữ đậm hơn; nhóm demo nằm dưới, có ghi rõ "không có thiết bị". */}
           <div className="liquid-glass-card rounded-3xl border border-white/80 p-6 sm:p-7 shadow-lg space-y-5">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <h3 className="font-bold text-slate-900 text-sm">Tỷ lệ lấp đầy theo trạm</h3>            </div>
+              <h3 className="font-bold text-slate-900 text-sm">Lấp đầy theo tủ</h3>            </div>
             {[
               {
                 key: 'real',
                 tieuDe: 'Tủ thật',
-                phu: `${realLockers.length} trạm có thiết bị`,
+                phu: `${realLockers.length} tủ`,
                 ds: realLockers,
                 noiBat: true,
               },
               {
                 key: 'virtual',
-                tieuDe: 'Tủ ảo (demo)',
-                phu: `${virtualLockers.length} trạm khai báo trong CSDL, không có thiết bị`,
+                tieuDe: 'Tủ ảo',
+                phu: `${virtualLockers.length} tủ, không có thiết bị`,
                 ds: virtualLockers,
                 noiBat: false,
               },
@@ -762,7 +762,7 @@ export default function AdminTab({ currentUser }) {
                   <span className="text-[11px] text-slate-600 font-medium">{nhom.phu}</span>
                 </div>
                 {nhom.ds.length === 0 ? (
-                  <p className="text-xs text-slate-600 italic">Không có trạm nào trong nhóm này.</p>
+                  <p className="text-xs text-slate-600 italic">Không có tủ nào.</p>
                 ) : (
                   <div className="space-y-4">
                     {nhom.ds.map((locker) => {
@@ -817,7 +817,7 @@ export default function AdminTab({ currentUser }) {
           <form onSubmit={handleCreateAdminOrder} className="xl:col-span-4 liquid-glass-card rounded-2xl border border-white/90 p-5 shadow-md space-y-3">
             <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
               <Package className="w-4 h-4 text-blue-600" />
-              Tạo đơn & phân công
+              Tạo đơn mới
             </h3>
 
             {orderMessage && (
@@ -847,7 +847,7 @@ export default function AdminTab({ currentUser }) {
             </label>
 
             <label className="block space-y-1">
-              <span className="text-[11px] font-bold text-slate-700">Tủ đích</span>
+              <span className="text-[11px] font-bold text-slate-700">Tủ nhận</span>
               <select
                 value={orderForm.lockerId}
                 onChange={(e) => setOrderForm((prev) => ({ ...prev, lockerId: e.target.value }))}
@@ -898,7 +898,7 @@ export default function AdminTab({ currentUser }) {
           </form>
 
           <div className="xl:col-span-8 liquid-glass-card rounded-2xl border border-white/90 p-5 shadow-md">
-            <h3 className="mb-3 text-sm font-bold text-slate-900">Đơn chờ giao & phân công</h3>
+            <h3 className="mb-3 text-sm font-bold text-slate-900">Đơn chờ giao</h3>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-slate-200 text-[10px] uppercase text-slate-600">
@@ -963,16 +963,16 @@ export default function AdminTab({ currentUser }) {
           <div className="flex items-center justify-between pb-2 border-b border-slate-200/80">
             <div>
               <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
-                <Radio className="w-4 h-4 text-blue-600" /> Sơ đồ ngăn tủ vật lý
+                <Radio className="w-4 h-4 text-blue-600" /> Sơ đồ ngăn
               </h3>
               <p className="text-xs text-slate-600">
-                Theo dõi cảm biến cửa, trọng lượng và điều khiển mở khóa khẩn cấp.
+                Xem cửa, cân nặng và mở khẩn cấp từng ngăn.
               </p>
             </div>
             <button
               onClick={refreshAllData}
               className="p-2.5 bg-white hover:bg-slate-50 rounded-xl text-slate-600 transition border border-slate-200 cursor-pointer shadow-2xs"
-              title="Làm mới ma trận"
+              title="Làm mới"
             >
               <RefreshCw className="w-4 h-4" />
             </button>
@@ -992,8 +992,6 @@ export default function AdminTab({ currentUser }) {
                     <p className="text-xs text-slate-600 mt-0.5">{locker.address}</p>
                     <div className="flex items-center gap-2 mt-1.5 text-[11px] font-mono text-slate-600">
                       <span>IP: {locker.ipAddress}</span>
-                      <span>•</span>
-                      <span>ESP32 NodeMCU • MQTT TLS 8883</span>
                     </div>
                   </div>
                   {/* GĐ5-B2 — badge này TRƯỚC ĐÂY ghi cứng "Đang kết nối" màu xanh cho mọi tủ,
@@ -1027,8 +1025,8 @@ export default function AdminTab({ currentUser }) {
                     >
                       <Wrench className="w-3 h-3" />
                       {String(locker.connectionStatus || '').toUpperCase() === 'MAINTENANCE'
-                        ? 'Mở khoá toàn tủ'
-                        : 'Bảo trì toàn tủ'}
+                        ? 'Mở lại tủ'
+                        : 'Bảo trì tủ'}
                     </button>
                   </div>
                 </div>
@@ -1060,7 +1058,7 @@ export default function AdminTab({ currentUser }) {
 
                 <div className="space-y-2.5 pt-2">
                   <span className="text-xs font-bold text-slate-700 uppercase tracking-wider block">
-                    Bảng Điều Khiển Ngăn & Mở Khẩn Cấp ({locker.compartments.length} ngăn)
+                    Điều khiển {locker.compartments.length} ngăn
                   </span>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1106,11 +1104,11 @@ export default function AdminTab({ currentUser }) {
                           <div className="text-[11px] text-slate-600 flex items-center justify-center gap-1 py-0.5">
                             {isDoorOpen ? (
                               <span className="text-amber-700 flex items-center gap-1 font-bold">
-                                <DoorOpen className="w-3.5 h-3.5" /> Đang mở chốt
+                                <DoorOpen className="w-3.5 h-3.5" /> Cửa đang mở
                               </span>
                             ) : (
                               <span className="text-slate-600 flex items-center gap-1">
-                                <Lock className="w-3.5 h-3.5 text-slate-400" /> Đã chốt Solenoid
+                                <Lock className="w-3.5 h-3.5 text-slate-400" /> Cửa đã khoá
                               </span>
                             )}
                           </div>
@@ -1119,7 +1117,7 @@ export default function AdminTab({ currentUser }) {
                             onClick={() => handleForceUnlock(locker.lockerId, comp.compIndex)}
                             disabled={unlockBusyLocal}
                             className="ios-btn w-full bg-white hover:bg-rose-50 text-slate-700 hover:text-rose-700 text-[11px] font-bold py-1.5 px-2 rounded-xl transition flex items-center justify-center gap-1 cursor-pointer border border-slate-200/80 shadow-2xs disabled:opacity-50"
-                            title="Mở khóa khẩn cấp từ xa"
+                            title="Mở ngăn từ xa"
                           >
                             <Unlock className="w-3 h-3 text-rose-500" /> Mở khẩn cấp
                           </button>
@@ -1133,9 +1131,9 @@ export default function AdminTab({ currentUser }) {
                             )}
                             disabled={comp.status === 'OCCUPIED' || comp.status === 'OVERDUE' || maintenanceBusy}
                             title={comp.status === 'OCCUPIED' || comp.status === 'OVERDUE'
-                              ? 'Thu hồi hoặc giải phóng ngăn trước khi bảo trì'
+                              ? 'Lấy hàng ra trước khi bảo trì'
                               : comp.status === 'OUT_OF_SERVICE'
-                                ? 'Mở khoá bảo trì ngăn này'
+                                ? 'Thôi bảo trì ngăn này'
                                 : 'Khoá ngăn để bảo trì'}
                             className="mt-1 w-full text-[10px] font-bold py-1.5 px-2 rounded-xl border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-1"
                           >
@@ -1149,7 +1147,7 @@ export default function AdminTab({ currentUser }) {
                             && unlockTarget.compIndex === comp.compIndex && (
                             <div className="mt-1.5 p-2 rounded-lg bg-rose-50 border border-rose-200 space-y-1.5">
                               <p className="text-[10px] text-rose-800 leading-snug">
-                                Mở cưỡng bức Ngăn #{comp.compIndex} của {locker.lockerId}?
+                                Mở khẩn cấp ngăn #{comp.compIndex} tủ {locker.lockerId}?
                               </p>
                               <div className="flex gap-1.5">
                                 <button
@@ -1208,10 +1206,10 @@ export default function AdminTab({ currentUser }) {
           <div className="liquid-glass-card rounded-3xl border border-white/90 p-5 sm:p-7 shadow-md flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div className="space-y-1">
               <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 text-rose-600" /> Quản Lý Đơn Quá Hạn (24h)
+                <AlertTriangle className="w-4 h-4 text-rose-600" /> Đơn quá hạn
               </h3>
               <p className="text-xs text-slate-600">
-                Quét đơn quá hạn và phân công rõ shipper phụ trách từng bưu kiện.
+                Quét đơn quá hạn và giao shipper thu hồi.
               </p>
             </div>
 
@@ -1221,7 +1219,7 @@ export default function AdminTab({ currentUser }) {
               className="ios-btn bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white font-bold text-xs py-3 px-5 rounded-2xl shadow-md flex items-center gap-2 transition shrink-0 cursor-pointer"
             >
               <Zap className="w-4 h-4 text-amber-400" />
-              <span>{cronRunning ? 'Đang quét dữ liệu...' : 'Quét Đơn Quá Hạn'}</span>
+              <span>{cronRunning ? 'Đang quét…' : 'Quét ngay'}</span>
             </button>
           </div>
 
@@ -1245,17 +1243,13 @@ export default function AdminTab({ currentUser }) {
           {overdueList.length === 0 ? (
             <div className="liquid-glass-card rounded-3xl border border-white/90 p-12 text-center shadow-md">
               <CheckCircle2 className="w-12 h-12 text-emerald-600 mx-auto mb-2" />
-              <h4 className="font-bold text-slate-900 text-sm">Hiện không có bưu kiện nào quá hạn</h4>
-              <p className="text-xs text-slate-600 mt-1">Tất cả khách hàng đã nhận đồ đúng thời hạn quy định.</p>
+              <h4 className="font-bold text-slate-900 text-sm">Không có đơn quá hạn</h4>
             </div>
           ) : (
             <div className="liquid-glass-card rounded-3xl border border-white/90 overflow-hidden shadow-md">
               <div className="p-4 border-b border-slate-100 flex items-center justify-between">
                 <span className="font-bold text-slate-900 text-xs">
-                  Đơn Hàng Cần Thu Hồi ({overdueList.length})
-                </span>
-                <span className="text-[11px] bg-rose-50 text-rose-700 font-bold px-2.5 py-0.5 rounded-full border border-rose-200">
-                  Cần giải phóng ngăn
+                  Cần thu hồi ({overdueList.length})
                 </span>
               </div>
 
@@ -1268,7 +1262,7 @@ export default function AdminTab({ currentUser }) {
                         <span className="text-xs font-bold text-slate-900">{ord.productName}</span>
                       </div>
                       <p className="text-xs text-slate-600 mt-1">
-                        Khách: <strong className="text-slate-800">{ord.customerName}</strong> (<span className="font-mono">{ord.customerPhone}</span>) • Trạm: <strong>{ord.lockerName} (Ngăn #{ord.compartmentIndex})</strong>
+                        Khách: <strong className="text-slate-800">{ord.customerName}</strong> (<span className="font-mono">{ord.customerPhone}</span>) • Tủ: <strong>{ord.lockerName} · Ngăn #{ord.compartmentIndex}</strong>
                       </p>
                       <p className="text-[11px] text-rose-600 font-mono mt-0.5">
                         Hạn chót: {new Date(ord.expiryDeadline).toLocaleString('vi-VN')}
@@ -1298,11 +1292,9 @@ export default function AdminTab({ currentUser }) {
                       </select>
                       {ord.assignedShipperUsername ? (
                         <span className="text-[10px] text-emerald-700">
-                          Chỉ shipper này nhận thông báo và xử lý đơn
+                          Chỉ shipper này được thu hồi
                         </span>
-                      ) : (
-                        <span className="text-[10px] text-amber-700">Chưa shipper nào được giao</span>
-                      )}
+                      ) : null}
                     </div>
                   </div>
                 ))}
@@ -1318,7 +1310,7 @@ export default function AdminTab({ currentUser }) {
           {/* Create Account Card */}
           <div className="liquid-glass-card rounded-3xl border border-white/90 p-5 sm:p-7 shadow-md space-y-4">
             <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 pb-3 border-b border-slate-100">
-              <UserPlus className="w-4 h-4 text-blue-600" /> Cấp Tài Khoản Người Dùng Mới
+              <UserPlus className="w-4 h-4 text-blue-600" /> Cấp tài khoản mới
             </h3>
 
             {userMsg.text && (
@@ -1401,7 +1393,7 @@ export default function AdminTab({ currentUser }) {
                   className="ios-btn bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold text-xs py-2.5 px-5 rounded-xl transition shadow-md shadow-blue-500/25 flex items-center gap-1.5 cursor-pointer border border-white/20 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <UserPlus className="w-4 h-4" />
-                  <span>{creatingUser ? 'Đang cấp…' : 'Xác nhận cấp tài khoản'}</span>
+                  <span>{creatingUser ? 'Đang cấp…' : 'Cấp tài khoản'}</span>
                 </button>
               </div>
             </form>
@@ -1411,7 +1403,7 @@ export default function AdminTab({ currentUser }) {
           <div className="liquid-glass-card rounded-3xl border border-white/90 overflow-hidden shadow-md">
             <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <span className="font-bold text-slate-900 text-xs uppercase tracking-wider">
-                Danh Sách Người Dùng Trong Hệ Thống ({users.length})
+                Danh sách tài khoản ({users.length})
               </span>
 
               <div className="flex items-center gap-2">
@@ -1462,10 +1454,10 @@ export default function AdminTab({ currentUser }) {
                               disabled={isCurrentUser || isOtherAdmin || roleUpdatingId === u.id}
                               onChange={(e) => handleUpdateUserRole(u, e.target.value)}
                               title={isCurrentUser
-                                ? 'Không thể tự đổi vai trò tài khoản đang đăng nhập'
+                                ? 'Không tự đổi vai trò của mình'
                                 : isOtherAdmin
-                                ? 'Không thể đổi vai trò của quản trị viên khác'
-                                : 'Đổi vai trò người dùng'}
+                                ? 'Không đổi vai trò quản trị viên khác'
+                                : 'Đổi vai trò'}
                               className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[10px] font-semibold text-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
                             >
                               <option value="CUSTOMER">Khách hàng</option>
@@ -1501,11 +1493,11 @@ export default function AdminTab({ currentUser }) {
                               disabled={isCurrentUser || isProtectedAccount || isOtherAdmin || deletingUserId != null}
                               title={
                                 isCurrentUser
-                                  ? 'Không thể xóa tài khoản đang đăng nhập'
+                                  ? 'Không tự xóa tài khoản của mình'
                                   : isProtectedAccount
-                                  ? 'Không thể xóa tài khoản quản trị mặc định'
+                                  ? 'Không xóa tài khoản admin gốc'
                                   : isOtherAdmin
-                                  ? 'Không thể xóa tài khoản của quản trị viên khác'
+                                  ? 'Không xóa quản trị viên khác'
                                   : 'Xóa tài khoản'
                               }
                               className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[10px] font-bold text-rose-700 hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-40"
@@ -1534,8 +1526,7 @@ export default function AdminTab({ currentUser }) {
                 <Key className="w-4 h-4 text-blue-600" /> Lịch sử mở tủ
               </h3>
               <p className="text-xs text-slate-600">
-                20 lệnh gần nhất từ <code className="font-mono">command_logs</code> — mỗi lần
-                Solenoid được lệnh bung đều có một dòng ở đây.
+                20 lần mở gần nhất.
               </p>
             </div>
             <button
@@ -1543,7 +1534,7 @@ export default function AdminTab({ currentUser }) {
               onClick={loadCommandLogs}
               disabled={loadingLogs}
               className="p-2.5 bg-white hover:bg-slate-50 rounded-xl text-slate-600 transition border border-slate-200 cursor-pointer shadow-2xs disabled:opacity-60"
-              title="Tải lại lịch sử"
+              title="Tải lại"
             >
               <RefreshCw className={`w-4 h-4 ${loadingLogs ? 'animate-spin' : ''}`} />
             </button>
@@ -1558,9 +1549,9 @@ export default function AdminTab({ currentUser }) {
           {!logsError && commandLogs.length === 0 && !loadingLogs && (
             <div className="liquid-glass-card rounded-3xl border border-white/90 p-10 text-center shadow-sm">
               <Key className="w-10 h-10 text-slate-300 mx-auto mb-2" />
-              <h4 className="font-bold text-slate-800 text-sm">Chưa có lệnh mở tủ nào</h4>
+              <h4 className="font-bold text-slate-800 text-sm">Chưa có lần mở tủ nào</h4>
               <p className="text-xs text-slate-600 mt-1">
-                Bấm nút tải lại ở trên, hoặc lịch sử đang trống trong CSDL.
+                Bấm tải lại để cập nhật.
               </p>
             </div>
           )}
@@ -1574,7 +1565,7 @@ export default function AdminTab({ currentUser }) {
                     <th className="py-2 pr-3 font-semibold">Người mở</th>
                     <th className="py-2 pr-3 font-semibold">Tủ</th>
                     <th className="py-2 pr-3 font-semibold">Ngăn</th>
-                    <th className="py-2 pr-3 font-semibold">Loại lệnh</th>
+                    <th className="py-2 pr-3 font-semibold">Loại</th>
                     <th className="py-2 font-semibold">Trạng thái</th>
                   </tr>
                 </thead>
@@ -1582,7 +1573,7 @@ export default function AdminTab({ currentUser }) {
                   {loadingLogs && commandLogs.length === 0 && (
                     <tr>
                       <td colSpan={6} className="py-6 text-center text-slate-600 italic">
-                        Đang tải lịch sử…
+                        Đang tải…
                       </td>
                     </tr>
                   )}

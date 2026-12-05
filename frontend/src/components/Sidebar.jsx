@@ -80,24 +80,24 @@ export default function Sidebar({
       group: 'DỊCH VỤ KHÁCH HÀNG',
       roles: ['CUSTOMER'],
       items: [
-        { id: 'customer', label: 'Bưu kiện của tôi', icon: Package, desc: 'Tra cứu & Mở tủ' },
-        { id: 'gis-map', label: 'Bản đồ mạng lưới tủ', icon: MapPin, desc: 'Bản đồ số WGS84' },
+        { id: 'customer', label: 'Bưu kiện của tôi', icon: Package, desc: 'Tra cứu và mở tủ' },
+        { id: 'gis-map', label: 'Bản đồ tủ', icon: MapPin, desc: 'Tìm tủ gần bạn' },
       ]
     },
     {
       group: 'VẬN HÀNH GIAO NHẬN',
       roles: ['SHIPPER'],
       items: [
-        { id: 'shipper', label: 'Cổng Shipper & Nạp tủ', icon: Truck, desc: 'Mã QR định danh & Cảm biến' },
+        { id: 'shipper', label: 'Gửi hàng vào tủ', icon: Truck, desc: 'Quét mã, nạp hàng' },
         {
           id: 'shipper-recall',
           label: 'Thu hồi hàng quá hạn',
           icon: PackageX,
-          desc: 'Quy trình 4 bước IoT',
+          desc: 'Lấy hàng quá hạn ra',
           badge: overdueCount > 0 ? overdueCount : null,
           badgeColor: 'rose'
         },
-        { id: 'shipper-map', label: 'Bản đồ trạm tủ', icon: MapPin, desc: 'Tìm tủ, sức chứa & đường đi' },
+        { id: 'shipper-map', label: 'Bản đồ tủ', icon: MapPin, desc: 'Tìm tủ còn chỗ' },
         // GĐ6 — shipper có bản đồ RIÊNG (lộ trình giao hàng), khác bản đồ mạng lưới của Admin.
         // Label đổi để shipper hiểu đây là công cụ đi giao, không phải bản đồ quản trị.
         { id: 'gis-map', label: 'Lộ trình giao hàng', icon: Navigation, desc: 'Thứ tự tủ cần giao hôm nay' },
@@ -107,8 +107,8 @@ export default function Sidebar({
       group: 'QUẢN TRỊ HỆ THỐNG',
       roles: ['ADMIN'],
       items: [
-        { id: 'admin', label: 'Trung tâm Quản trị KPI', icon: Shield, desc: 'Ma trận tủ & Phân quyền' },
-        { id: 'gis-map', label: 'Bản đồ trạm tủ GIS', icon: MapPin, desc: 'Bản đồ số WGS84' },
+        { id: 'admin', label: 'Trung tâm quản trị', icon: Shield, desc: 'Tủ, đơn và tài khoản' },
+        { id: 'gis-map', label: 'Bản đồ tủ', icon: MapPin, desc: 'Trạng thái các tủ' },
       ]
     }
   ];
@@ -146,7 +146,7 @@ export default function Sidebar({
             // Trên mobile nút này đóng drawer; trên desktop thu gọn/mở rộng như cũ.
             onClick={() => (mobileOpen && onCloseMobile ? onCloseMobile() : setCollapsed(!collapsed))}
             className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition cursor-pointer"
-            title={collapsed ? 'Mở rộng sidebar' : 'Thu gọn sidebar'}
+            title={collapsed ? 'Mở rộng menu' : 'Thu gọn menu'}
           >
             {collapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
           </button>

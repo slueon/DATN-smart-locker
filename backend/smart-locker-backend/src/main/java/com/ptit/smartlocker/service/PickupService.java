@@ -408,8 +408,9 @@ public class PickupService {
      * <p><b>Luật chốt:</b>
      * <ul>
      *   <li>Còn hàng ({@code conHang == true}) → đơn quay về {@code DEPOSITED}, ngăn vẫn
-     *       {@code OCCUPIED}; GĐ67: cấp qrToken MỚI, xoá OTP ⇒ mã cũ hết hiệu lực, khách lấy lần 2
-     *       bằng mã mới như lần 1.</li>
+     *       {@code OCCUPIED}; GĐ67: QR cũ + OTP cũ hết hiệu lực. GĐ76: chỉ BÁO "quên lấy hàng",
+     *       KHÔNG đưa mã mới cho khách — khách bắt buộc làm lại quá trình nhận hàng tại tủ như
+     *       lần 1 (chọn QR/OTP trên màn hình tủ rồi mới mở mã trên app).</li>
      *   <li>Hết hàng → {@code COMPLETED}, ngăn {@code EMPTY}, {@code isUsed = true}.</li>
      * </ul>
      *
@@ -437,9 +438,10 @@ public class PickupService {
                 cred.setIsUsed(true);
                 cred.setUsedAt(LocalDateTime.now());
             } else {
-                // GĐ67 — còn hàng ⇒ mã cũ (QR + OTP) HẾT hiệu lực; lấy lần 2 đi lại quy trình như
-                // lần 1 bằng MÃ MỚI: QR mới ngẫu nhiên (cùng hàm sinh với OrderService), OTP xoá
-                // (khách xin OTP mới qua request-otp). Giữ nguyên hạn lưu kho (`expiredAt`).
+                // GĐ67 — còn hàng ⇒ mã cũ (QR + OTP) HẾT hiệu lực. Giữ nguyên hạn lưu kho (`expiredAt`).
+                // GĐ76 — đổi qrToken chỉ để GIẾT QR cũ (cột `qr_token` NOT NULL UNIQUE nên không xoá
+                // trống được). Giá trị mới KHÔNG được báo/hiện cho khách: khách chỉ thấy QR khi làm
+                // lại quá trình nhận hàng tại tủ (như lần 1). OTP xoá, khách xin lại qua request-otp.
                 // GĐ69 — xoá luôn hạn riêng của OTP ⇒ OTP cũ chết thật, không chỉ chết vì mã rỗng.
                 cred.setQrToken(OrderService.generateRandomQrToken(credentialRepository));
                 cred.setOtpCode("");
@@ -458,19 +460,19 @@ public class PickupService {
                 compartment.setStatus("OCCUPIED");
                 compartmentRepository.save(compartment);
             }
-            log.info("Khách CHƯA lấy hết hàng ở đơn {} — đơn về DEPOSITED, đã cấp mã mới (mã cũ hết hiệu lực)",
+            log.info("Khách CHƯA lấy hết hàng ở đơn {} — đơn về DEPOSITED, mã cũ hết hiệu lực, khách phải nhận lại từ đầu",
                     order.getOrderId());
             if (kioskEventService != null && order.getLocker() != null) {
                 kioskEventService.record(order.getLocker().getLockerId(), "PICKUP_LEFT_BEHIND",
                         order.getOrderId(), order.getTrackingCode(),
                         compartment != null ? compartment.getCompIndex() : null, null,
-                        "Bạn chưa lấy kiện hàng — cửa đã đóng nhưng hàng vẫn trong tủ. Mã cũ đã hết hiệu lực, dùng mã mới để lấy lại.");
+                        "Bạn quên lấy hàng. Hãy nhận lại tại tủ.");
             }
             if (notificationService != null) {
                 notificationService.pickupLeftBehind(order,
-                        "Cửa đã đóng nhưng kiện hàng vẫn trong tủ"
-                                + (compartment != null ? " ngăn #" + compartment.getCompIndex() : "")
-                                + ". Mã cũ đã hết hiệu lực — dùng mã QR mới hoặc xin OTP mới để lấy lại.");
+                        "Hàng vẫn ở "
+                                + (compartment != null ? "ngăn #" + compartment.getCompIndex() : "trong tủ")
+                                + ". Hãy nhận lại tại tủ.");
             }
             return false;
         }

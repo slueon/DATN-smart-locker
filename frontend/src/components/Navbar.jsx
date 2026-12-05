@@ -69,19 +69,19 @@ export default function Navbar({ activeTab, setActiveTab, currentUser, onLogout 
 
     if (role === 'CUSTOMER') {
       return [
-        { id: 'customer', label: 'Đơn hàng & Tủ nhận', icon: Package },
+        { id: 'customer', label: 'Bưu kiện của tôi', icon: Package },
       ];
     }
 
     if (role === 'SHIPPER') {
       return [
-        { id: 'shipper', label: 'Cổng Shipper gửi hàng', icon: Truck },
+        { id: 'shipper', label: 'Gửi hàng vào tủ', icon: Truck },
       ];
     }
 
     if (role === 'ADMIN') {
       return [
-        { id: 'admin', label: 'Quản trị hệ thống', icon: Shield },
+        { id: 'admin', label: 'Trung tâm quản trị', icon: Shield },
       ];
     }
 
@@ -135,7 +135,7 @@ export default function Navbar({ activeTab, setActiveTab, currentUser, onLogout 
                 </span>
               </div>
               <span className="text-[11px] text-slate-500 font-normal hidden sm:block">
-                Hệ thống Tủ Giao Nhận Thông Minh PTIT
+                Tủ giao nhận thông minh PTIT
               </span>
             </div>
           </div>
@@ -175,7 +175,7 @@ export default function Navbar({ activeTab, setActiveTab, currentUser, onLogout 
                 <button
                   onClick={() => setShowNotifs(!showNotifs)}
                   className="relative p-2 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition border border-slate-200/80 cursor-pointer"
-                  title="Thông báo mã nhận hàng & OTP"
+                  title="Thông báo"
                 >
                   <Bell className="w-4 h-4" />
                   {unreadCount > 0 && (
@@ -194,8 +194,8 @@ export default function Navbar({ activeTab, setActiveTab, currentUser, onLogout 
                           <Bell className="w-4 h-4" />
                         </div>
                         <div>
-                          <span className="text-xs font-bold text-slate-900 block">Thông Báo Nhận Hàng</span>
-                          <span className="text-[10px] text-slate-500">{notifications.length} thông báo mới nhất</span>
+                          <span className="text-xs font-bold text-slate-900 block">Thông báo nhận hàng</span>
+                          <span className="text-[10px] text-slate-500">{notifications.length} thông báo</span>
                         </div>
                       </div>
                       <div className="flex items-center gap-1.5">
@@ -224,7 +224,7 @@ export default function Navbar({ activeTab, setActiveTab, currentUser, onLogout 
                       {notifications.length === 0 ? (
                         <div className="text-center py-6">
                           <Package className="w-7 h-7 text-slate-300 mx-auto mb-1.5" />
-                          <p className="text-xs text-slate-500">Chưa có thông báo nào.</p>
+                          <p className="text-xs text-slate-500">Chưa có thông báo.</p>
                         </div>
                       ) : (
                         notifications.map((n) => (
@@ -232,7 +232,7 @@ export default function Navbar({ activeTab, setActiveTab, currentUser, onLogout 
                             key={n.id}
                             onClick={() => handleNotificationClick(n)}
                             role={isActionableNotif(n) ? 'button' : undefined}
-                            title={isActionableNotif(n) ? 'Bấm để xem mã nhận hàng' : undefined}
+                            title={isActionableNotif(n) ? 'Xem mã nhận hàng' : undefined}
                             className={`p-3 rounded-xl border text-xs transition-all ${
                               isActionableNotif(n)
                                 ? 'cursor-pointer hover:bg-blue-50 hover:border-blue-300 active:scale-[0.99]'
@@ -283,7 +283,7 @@ export default function Navbar({ activeTab, setActiveTab, currentUser, onLogout 
                 <button
                   onClick={onLogout}
                   className="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition cursor-pointer"
-                  title="Đăng xuất khỏi tài khoản"
+                  title="Đăng xuất"
                 >
                   <LogOut className="w-4 h-4" />
                 </button>

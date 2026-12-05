@@ -9,7 +9,7 @@ import {
  * Trực quan hóa chốt điện Solenoid, cảm biến cửa từ MC-38 và cân tải trọng HX711
  */
 export default function LockerCabinetVisualizer({
-  lockerName = 'Trạm Tủ KTX A1',
+  lockerName = 'Tủ KTX A1',
   lockerId = 'LOCKER_HN_01',
   compartments = null,
   activeSlotId = null, // Ngăn đang thao tác (1, 2)
@@ -66,7 +66,7 @@ export default function LockerCabinetVisualizer({
               </span>
             </h4>
             <p className="text-[11px] text-slate-600 font-medium">
-              Sơ đồ cảm biến thời gian thực
+              Trạng thái từng ngăn
             </p>
           </div>
         </div>
@@ -82,13 +82,13 @@ export default function LockerCabinetVisualizer({
           const currentWeight = isTarget ? sensorWeight : (slot.weight || 0.0);
 
           // Trạng thái màu sắc của ngăn tủ theo iOS System Colors
-          let statusBadge = { label: 'Ngăn Trống', color: 'emerald', bg: 'bg-emerald-50 text-emerald-700 border-emerald-200/80' };
+          let statusBadge = { label: 'Ngăn trống', color: 'emerald', bg: 'bg-emerald-50 text-emerald-700 border-emerald-200/80' };
           if (slot.status === 'OVERDUE') {
-            statusBadge = { label: 'Quá Hạn Lưu', color: 'rose', bg: 'bg-rose-50 text-rose-700 border-rose-200/80' };
+            statusBadge = { label: 'Quá hạn', color: 'rose', bg: 'bg-rose-50 text-rose-700 border-rose-200/80' };
           } else if (slot.status === 'DEPOSITED' || slot.status === 'OCCUPIED' || slot.status === 'BUSY') {
-            statusBadge = { label: 'Đang Có Hàng', color: 'blue', bg: 'bg-blue-50 text-blue-700 border-blue-200/80' };
+            statusBadge = { label: 'Có hàng', color: 'blue', bg: 'bg-blue-50 text-blue-700 border-blue-200/80' };
           } else if (slot.status === 'RESERVED') {
-            statusBadge = { label: 'Đã Đặt Trước', color: 'amber', bg: 'bg-amber-50 text-amber-700 border-amber-200/80' };
+            statusBadge = { label: 'Đã giữ chỗ', color: 'amber', bg: 'bg-amber-50 text-amber-700 border-amber-200/80' };
           }
 
           return (
@@ -172,7 +172,7 @@ export default function LockerCabinetVisualizer({
                           ("Cửa / Đang / Khóa" thành 3 dòng) khi cột hẹp. Chỉ chỉnh hiển thị. */}
                       <div className="min-w-0">
                         <span className="text-xs font-bold block text-slate-900 whitespace-nowrap">
-                          {isOpen ? 'Cửa Đang Mở' : 'Cửa Đang Khóa'}
+                          {isOpen ? 'Cửa đang mở' : 'Cửa đang khoá'}
                         </span>
                       </div>
                     </div>
@@ -194,11 +194,11 @@ export default function LockerCabinetVisualizer({
                 <div className="liquid-glass-subtle p-2.5 rounded-2xl border border-slate-200 flex flex-col shadow-2xs">
                   {/* GĐ49b — `text-slate-400` chỉ đạt 2.51:1 trên nền thẻ; đổi `slate-600` (≥4.5:1).
                       Chỉ đổi MÀU, không đổi nhãn/chữ (điều cấm #2). */}
-                  <span className="text-[9px] text-slate-600 font-semibold uppercase tracking-wider">Cảm biến cửa</span>
+                  <span className="text-[9px] text-slate-600 font-semibold uppercase tracking-wider">Cửa</span>
                   <div className="flex items-center gap-1.5 mt-0.5">
                     <span className={`w-2 h-2 rounded-full ${isOpen ? 'bg-rose-500 animate-ping' : 'bg-emerald-500'}`} />
                     <span className={`font-bold ${isOpen ? 'text-rose-600' : 'text-emerald-700'}`}>
-                      {isOpen ? 'HỞ CỬA' : 'ĐÓNG KÍN'}
+                      {isOpen ? 'Mở' : 'Đóng'}
                     </span>
                   </div>
                 </div>

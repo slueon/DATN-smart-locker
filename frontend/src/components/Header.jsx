@@ -75,17 +75,22 @@ export default function Header({
   const getBreadcrumb = () => {
     switch (activeTab) {
       case 'customer':
-        return { category: 'Dịch vụ khách hàng', title: 'Bưu kiện & Tra cứu mở tủ' };
+        return { category: 'Dịch vụ khách hàng', title: 'Bưu kiện của tôi' };
       case 'shipper':
-        return { category: 'Vận hành giao nhận', title: 'Cổng Shipper & Nạp tủ' };
+        return { category: 'Vận hành giao nhận', title: 'Gửi hàng vào tủ' };
       case 'shipper-recall':
-        return { category: 'Vận hành giao nhận', title: 'Thu hồi bưu kiện quá hạn (IoT 4 bước)' };
+        return { category: 'Vận hành giao nhận', title: 'Thu hồi hàng quá hạn' };
       case 'admin':
-        return { category: 'Quản trị hệ thống', title: 'Bảng điều khiển KPI & Vận hành' };
+        return { category: 'Quản trị hệ thống', title: 'Trung tâm quản trị' };
       case 'gis-map':
-        return { category: 'Mạng lưới bản đồ GIS', title: 'Bản đồ giám sát trạm tủ WGS84' };
+        // GĐ65 — tab `gis-map` dùng chung 3 vai trò: shipper là lộ trình, còn lại là bản đồ tủ.
+        if (currentUser?.role === 'SHIPPER') return { category: 'Vận hành giao nhận', title: 'Lộ trình giao hàng' };
+        return {
+          category: currentUser?.role === 'ADMIN' ? 'Quản trị hệ thống' : 'Dịch vụ khách hàng',
+          title: 'Bản đồ tủ',
+        };
       case 'shipper-map':
-        return { category: 'Vận hành giao nhận', title: 'Bản đồ trạm tủ' };
+        return { category: 'Vận hành giao nhận', title: 'Bản đồ tủ' };
       default:
         return { category: 'SmartLocker', title: 'Tổng quan' };
     }
@@ -148,7 +153,7 @@ export default function Header({
             type="button"
             onClick={onOpenMobileNav}
             className="md:hidden p-2 -ml-2 rounded-lg text-slate-600 hover:bg-slate-100 cursor-pointer shrink-0"
-            aria-label="Mở menu điều hướng"
+            aria-label="Mở menu"
           >
             <Menu className="w-5 h-5" />
           </button>
@@ -170,7 +175,7 @@ export default function Header({
             <button
               onClick={() => setShowNotifs(!showNotifs)}
               className="relative p-2.5 text-slate-600 hover:text-slate-900 hover:bg-slate-50 rounded-lg transition-colors border border-slate-200 cursor-pointer"
-              title="Thông báo mã nhận & OTP"
+              title="Thông báo"
             >
               <Bell className="w-4 h-4" />
               {unreadCount > 0 && (
@@ -190,9 +195,8 @@ export default function Header({
                     </div>
                     <div>
                       <span className="text-xs font-bold text-slate-900 block">
-                        {currentUser?.role === 'SHIPPER' ? 'Thông Báo Điều Phối Shipper' : 'Thông Báo Nhận Hàng'}
+                        {currentUser?.role === 'SHIPPER' ? 'Thông báo giao hàng' : 'Thông báo nhận hàng'}
                       </span>
-                      <span className="text-[10px] text-slate-400">{notifications.length} bản ghi thông báo</span>
                     </div>
                   </div>
                   <div className="flex items-center gap-1.5">
@@ -236,7 +240,7 @@ export default function Header({
                         : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                     }`}
                   >
-                    Mã OTP / Nhận
+                    Mã nhận hàng
                   </button>
                   <button
                     onClick={() => setFilterNotifType('OVERDUE')}
@@ -246,7 +250,7 @@ export default function Header({
                         : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                     }`}
                   >
-                    Cảnh báo quá hạn
+                    Quá hạn
                   </button>
                 </div>
 
@@ -254,7 +258,7 @@ export default function Header({
                   {filteredNotifs.length === 0 ? (
                     <div className="text-center py-8">
                       <Package className="w-8 h-8 text-slate-300 mx-auto mb-1.5" />
-                      <p className="text-xs text-slate-400 font-medium">Chưa có thông báo nào trong mục này.</p>
+                      <p className="text-xs text-slate-400 font-medium">Chưa có thông báo.</p>
                     </div>
                   ) : (
                     filteredNotifs.map((n) => (
@@ -262,7 +266,7 @@ export default function Header({
                         key={n.id}
                         onClick={() => handleNotificationClick(n)}
                         role={isActionableNotif(n) ? 'button' : undefined}
-                        title={isActionableNotif(n) ? 'Bấm để xem mã nhận hàng' : undefined}
+                        title={isActionableNotif(n) ? 'Xem mã nhận hàng' : undefined}
                         className={`p-3 rounded-xl border text-xs transition-all ${
                           isActionableNotif(n)
                             ? 'cursor-pointer hover:bg-blue-50 hover:border-blue-300 active:scale-[0.99]'

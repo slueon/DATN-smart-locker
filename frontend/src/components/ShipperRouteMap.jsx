@@ -123,8 +123,12 @@ const getLockerHealth = (locker) => {
   const hb = locker?.lastHeartbeat ? new Date(locker.lastHeartbeat).getTime() : null;
   const ageMs = hb != null && !Number.isNaN(hb) ? Date.now() - hb : null;
 
+  // GĐ63 — bảo trì đứng TRƯỚC: tủ admin cố tình khoá, shipper không nạp được, nhưng không hỏng.
+  if (String(locker?.connectionStatus || '').toUpperCase() === 'MAINTENANCE') {
+    return { key: 'MAINTENANCE', label: 'Bảo trì 🔧', tone: 'slate', ageMs };
+  }
   if (locker?.isVirtual === true) {
-    return { key: 'VIRTUAL', label: 'Online (tủ ảo)', tone: 'emerald', ageMs };
+    return { key: 'VIRTUAL', label: 'Online', tone: 'emerald', ageMs };
   }
   if (ageMs == null) return { key: 'NEVER', label: 'Chưa có tín hiệu', tone: 'rose', ageMs };
   if (ageMs > HEARTBEAT_STALE_MS) return { key: 'STALE', label: 'Mất kết nối', tone: 'rose', ageMs };
@@ -133,7 +137,7 @@ const getLockerHealth = (locker) => {
 };
 
 const formatAge = (ageMs) => {
-  if (ageMs == null) return 'chưa từng gửi';
+  if (ageMs == null) return '—';
   const min = Math.round(ageMs / 60000);
   if (min < 1) return 'vừa xong';
   if (min < 60) return `${min} phút trước`;
@@ -146,12 +150,22 @@ const TONE_COLOR = {
   emerald: '#10b981',
   amber: '#f59e0b',
   rose: '#ef4444',
+  slate: '#475569',
 };
+
+/** GĐ63 — chú giải bản đồ lộ trình, cùng màu với marker và badge trong panel. */
+const SHIPPER_LEGEND = [
+  { tone: 'emerald', label: 'Online' },
+  { tone: 'amber', label: 'Không rõ' },
+  { tone: 'rose', label: 'Mất kết nối' },
+  { tone: 'slate', label: 'Bảo trì 🔧' },
+];
 
 const TONE_BADGE = {
   emerald: 'bg-emerald-50 text-emerald-700 border-emerald-200',
   amber: 'bg-amber-50 text-amber-800 border-amber-300',
   rose: 'bg-rose-50 text-rose-700 border-rose-200',
+  slate: 'bg-slate-100 text-slate-700 border-slate-300',
 };
 
 export default function ShipperRouteMap({ currentUser }) {
@@ -166,7 +180,6 @@ export default function ShipperRouteMap({ currentUser }) {
   // `routeMeta`: `{ source, totalKm, durationMin }` — nguồn của con số đang hiển thị.
   const [routeGeometry, setRouteGeometry] = useState(null);
   const [routeMeta, setRouteMeta] = useState({ source: 'haversine', totalKm: 0, durationMin: null });
-  const [routingError, setRoutingError] = useState(null);
   /** GĐ14 — số hiệu lượt tải; lượt cũ về muộn không được ghi đè lượt mới. */
   const loadRunIdRef = useRef(0);
   const [start, setStart] = useState(null);
@@ -181,7 +194,7 @@ export default function ShipperRouteMap({ currentUser }) {
   useEffect(() => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
       setGeoStatus('error');
-      setErrorMsg('Trình duyệt không hỗ trợ định vị. Không thể cập nhật lộ trình theo vị trí thực tế.');
+      setErrorMsg('Trình duyệt không hỗ trợ định vị.');
       return undefined;
     }
 
@@ -194,7 +207,7 @@ export default function ShipperRouteMap({ currentUser }) {
         const next = {
           lat: pos.coords.latitude,
           lng: pos.coords.longitude,
-          label: 'Vị trí thực tế của bạn',
+          label: 'Vị trí hiện tại',
         };
         setStart((prev) => (prev && prev.label === next.label
           && distanceMeters(prev, next) < GPS_MIN_MOVE_METERS ? prev : next));
@@ -206,8 +219,8 @@ export default function ShipperRouteMap({ currentUser }) {
         setGeoStatus('error');
         setUsingMyLocation(false);
         setErrorMsg(err?.code === 1
-          ? 'Bạn chưa cho phép truy cập vị trí. Hãy bật quyền định vị để lộ trình theo vị trí thực tế.'
-          : 'Không lấy được vị trí thực tế. Kiểm tra GPS và thử lại.');
+          ? 'Chưa cho phép định vị. Bật quyền vị trí rồi thử lại.'
+          : 'Không lấy được vị trí. Kiểm tra GPS rồi thử lại.');
       },
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 10000 }
     );
@@ -237,8 +250,6 @@ export default function ShipperRouteMap({ currentUser }) {
     }
     setLoading(true);
     setErrorMsg(null);
-    // GĐ14 — xoá lỗi OSRM của lần trước, nếu không nhãn vàng sẽ giữ lý do cũ dù lần này thành công.
-    setRoutingError(null);
 
     // GĐ14 — CHỐNG RACE. `loadRoute` được gọi từ effect mount và từ nút "Tải lại"; hai lần chạy
     // song song thì lần về SAU ghi đè lần về trước, có thể trộn `route` của lần này với `routeMeta`
@@ -286,6 +297,8 @@ export default function ShipperRouteMap({ currentUser }) {
           // rơi về nhánh suy theo nhịp tim → popup ghi "Mất kết nối" và dòng đếm trên đầu trang
           // báo "N tủ mất kết nối" trong khi thực tế chỉ có tủ thật cần theo dõi.
           isVirtual: locker.isVirtual === true,
+          // GĐ63 — chép cả trạng thái bảo trì để marker tô xám đậm 🔧 thay vì xanh/đỏ.
+          connectionStatus: locker.connectionStatus,
           orderCount: agg.count,
           orderIds: agg.orderIds,
         });
@@ -316,7 +329,6 @@ export default function ShipperRouteMap({ currentUser }) {
         } catch (osrmErr) {
           // KHÔNG ném tiếp: rơi xuống Haversine + nhãn vàng. Bản đồ phải luôn có dữ liệu.
           console.warn('[ShipperRouteMap] OSRM không khả dụng, dùng Haversine:', osrmErr?.message);
-          setRoutingError(osrmErr?.message || 'Không lấy được lộ trình thật.');
         }
       }
 
@@ -361,7 +373,7 @@ export default function ShipperRouteMap({ currentUser }) {
       if (runId !== loadRunIdRef.current) return;
       setErrorMsg(
         err?.response?.data?.message
-          || 'Không tải được lộ trình. Kiểm tra đã đăng nhập SHIPPER và backend đang chạy.'
+          || 'Không tải được lộ trình. Bấm Tải lại để thử lại.'
       );
       setRoute([]);
       setRouteGeometry(null);
@@ -560,7 +572,7 @@ export default function ShipperRouteMap({ currentUser }) {
   const useMyLocation = () => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
       setGeoStatus('error');
-      setErrorMsg('Trình duyệt không hỗ trợ định vị thực tế.');
+      setErrorMsg('Trình duyệt không hỗ trợ định vị.');
       setUsingMyLocation(false);
       return;
     }
@@ -570,7 +582,7 @@ export default function ShipperRouteMap({ currentUser }) {
         setStart({
           lat: pos.coords.latitude,
           lng: pos.coords.longitude,
-          label: 'Vị trí hiện tại của bạn',
+          label: 'Vị trí của tôi',
         });
         setUsingMyLocation(true);
         setGeoStatus('ok');
@@ -580,7 +592,7 @@ export default function ShipperRouteMap({ currentUser }) {
         // Không dùng toạ độ mặc định: báo rõ lỗi và chờ người dùng cấp quyền GPS.
         setUsingMyLocation(false);
         setGeoStatus('error');
-        setErrorMsg('Không lấy được vị trí thực tế của bạn. Hãy bật định vị và thử lại.');
+        setErrorMsg('Không lấy được vị trí. Bật định vị rồi thử lại.');
       },
       { enableHighAccuracy: true, timeout: 3000, maximumAge: 60000 }
     );
@@ -601,8 +613,8 @@ export default function ShipperRouteMap({ currentUser }) {
   const isRealRoute = routeMeta.source === 'osrm';
   const totalKm = routeMeta.totalKm;
   const totalLabel = isRealRoute
-    ? `Tổng ${totalKm.toFixed(1).replace('.', ',')} km đường đi thực tế`
-    : `Tổng ${totalKm.toFixed(1).replace('.', ',')} km đường chim bay (không lấy được lộ trình thật)`;
+    ? `Tổng ${totalKm.toFixed(1).replace('.', ',')} km đường thật`
+    : `Tổng ${totalKm.toFixed(1).replace('.', ',')} km · ước tính`;
 
   /** Tủ mất kết nối phải nổi bật trong panel để shipper biết đừng đến. */
   const disconnectedCount = useMemo(
@@ -620,10 +632,9 @@ export default function ShipperRouteMap({ currentUser }) {
           <div>
             <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
               <Route className="w-4 h-4 text-blue-600" />
-              Lộ trình giao hàng hôm nay ({route.length} trạm)
+              Lộ trình hôm nay ({route.length} tủ)
             </h3>
             <p className="text-[11px] text-slate-500 mt-1">
-              Thứ tự đi theo tủ gần nhất (nearest-neighbour) ·{' '}
               <strong className={isRealRoute ? 'text-slate-800' : 'text-amber-600'}>
                 {totalLabel}
               </strong>
@@ -634,8 +645,7 @@ export default function ShipperRouteMap({ currentUser }) {
             </p>
             {!isRealRoute && route.length > 0 && (
               <p className="text-[10px] text-amber-700 mt-0.5">
-                {routingError ? `Lỗi lộ trình: ${routingError}` : 'Chưa lấy được lộ trình thật.'}
-                {' '}Số km và đường vẽ là ước lượng thẳng — đừng dùng để tính giờ hẹn.
+                Chưa lấy được đường thật, đường vẽ chỉ nối thẳng.
               </p>
             )}
           </div>
@@ -665,20 +675,20 @@ export default function ShipperRouteMap({ currentUser }) {
         {!usingMyLocation && (
           <p className="text-[11px] text-amber-700 mt-2 flex items-center gap-1.5">
             <AlertTriangle className="w-3.5 h-3.5" />
-            Chưa có vị trí thực tế — đang chờ truy cập GPS
+            Chưa có vị trí, đang chờ GPS
           </p>
         )}
         {usingMyLocation && (
           <p className="text-[11px] text-emerald-700 mt-2 flex items-center gap-1.5">
             <CheckCircle2 className="w-3.5 h-3.5" />
-            Đang tính từ vị trí hiện tại của bạn
+            Tính từ vị trí hiện tại
           </p>
         )}
 
         {disconnectedCount > 0 && (
           <p className="text-[11px] text-rose-700 mt-1 flex items-center gap-1.5 font-semibold">
             <XCircle className="w-3.5 h-3.5" />
-            {disconnectedCount} tủ mất kết nối — kiểm tra trước khi đến
+            {disconnectedCount} tủ mất kết nối, kiểm tra trước khi đến
           </p>
         )}
 
@@ -689,8 +699,17 @@ export default function ShipperRouteMap({ currentUser }) {
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
         {/* Bản đồ */}
-        <div className="lg:col-span-7 liquid-glass-card rounded-3xl border border-white/90 p-3 shadow-md">
+        <div className="lg:col-span-7 liquid-glass-card rounded-3xl border border-white/90 p-3 shadow-md relative">
           <div ref={mapRef} style={{ height: '460px', width: '100%', borderRadius: '18px' }} />
+          {/* GĐ63 — chú giải màu marker (trước đây bản đồ shipper không có) */}
+          <div className="absolute bottom-6 left-6 z-[400] liquid-glass-card border border-white/90 px-3.5 py-2 rounded-2xl text-[11px] font-medium flex flex-wrap items-center gap-x-3 gap-y-1 shadow-lg pointer-events-none max-w-[calc(100%-3rem)]">
+            {SHIPPER_LEGEND.map((item) => (
+              <span key={item.tone} className="flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-full inline-block" style={{ background: TONE_COLOR[item.tone] }} />
+                <span className="font-semibold text-slate-800">{item.label}</span>
+              </span>
+            ))}
+          </div>
         </div>
 
         {/* Panel lộ trình */}
@@ -707,7 +726,7 @@ export default function ShipperRouteMap({ currentUser }) {
             {!loading && route.length === 0 && (
               <div className="py-6 text-center">
                 <Package className="w-8 h-8 text-slate-300 mx-auto mb-2" />
-                <p className="text-xs text-slate-500">Hôm nay không còn đơn nào cần nạp.</p>
+                <p className="text-xs text-slate-500">Không còn đơn cần nạp.</p>
               </div>
             )}
 
@@ -743,10 +762,10 @@ export default function ShipperRouteMap({ currentUser }) {
                       </div>
                       <div className="flex items-center justify-between gap-2 mt-0.5">
                         <span className={`text-[10px] px-1.5 py-0.5 rounded border font-semibold ${TONE_BADGE[health.tone]}`}>
-                          {health.tone === 'rose' ? 'MẤT KẾT NỐI' : health.label} · {formatAge(health.ageMs)}
+                          {health.tone === 'rose' ? 'Mất kết nối' : health.label} · {formatAge(health.ageMs)}
                         </span>
                         <span className="text-[10px] text-slate-500 font-mono shrink-0">
-                          Σ {stop.cumKm.toFixed(1)} km
+                          Tổng {stop.cumKm.toFixed(1)} km
                         </span>
                       </div>
                       <div className="flex items-center justify-between gap-2 mt-1">
@@ -791,7 +810,7 @@ export default function ShipperRouteMap({ currentUser }) {
               {loadingCompartments ? (
                 <p className="text-[11px] text-slate-500 italic">Đang tải…</p>
               ) : selectedCompartments.length === 0 ? (
-                <p className="text-[11px] text-slate-500 italic">Không đọc được danh sách ngăn.</p>
+                <p className="text-[11px] text-slate-500 italic">Không tải được danh sách ngăn.</p>
               ) : (
                 <>
                   <div className="flex flex-wrap gap-1.5">
@@ -812,7 +831,7 @@ export default function ShipperRouteMap({ currentUser }) {
                         >
                           {/* GĐ18 — bỏ `· {c.size}`: mọi ngăn dùng được như nhau, hiện cỡ chỉ
                               khiến shipper tưởng phải chờ ngăn "đúng cỡ". */}
-                          #{c.compIndex} · {st || 'N/A'}
+                          #{c.compIndex} · {({ EMPTY: 'Trống', OCCUPIED: 'Có hàng', RESERVED: 'Đã giữ', OVERDUE: 'Quá hạn', OUT_OF_SERVICE: 'Hỏng', MAINTENANCE: 'Bảo trì' })[st] || 'Không rõ'}
                         </span>
                       );
                     })}

@@ -214,8 +214,10 @@ export async function loginAs(p, username, password, { formTimeoutMs = 15000 } =
     // nút thật là "Đăng nhập vào hệ thống". Bản cũ bắt nút đầu nên form không bao giờ submit.
     const btns = [...document.querySelectorAll('button, [type="submit"]')];
     const byText = (re) => btns.find(b => re.test((b.textContent || '').trim()) && !b.disabled);
+    // GĐ65 — nút gửi đổi chữ thành "Đăng nhập" (trước: "Đăng nhập vào hệ thống") và có thêm nút
+    // "Đăng nhập tại đây" (thu hồi phiên cũ) ⇒ ưu tiên nút type=submit, không dò theo chữ.
     const btn =
-      byText(/đăng nhập vào hệ thống/i)
+      document.querySelector('form button[type="submit"]:not([disabled])')
       || byText(/^đăng nhập$/i) && btns.filter(b => /^đăng nhập$/i.test((b.textContent || '').trim())).pop()
       || byText(/đăng nhập|login/i)
       || document.querySelector('button[type="submit"]');
@@ -243,7 +245,8 @@ export async function loginAs(p, username, password, { formTimeoutMs = 15000 } =
       return JSON.stringify({
         token: !!tok && String(tok).length > 10,
         ui: document.body.innerText.includes('Đăng Xuất') || document.body.innerText.includes('Đăng xuất'),
-        onLoginPage: /Đăng nhập vào hệ thống/.test(document.body.innerText)
+        // GĐ65 — nhận biết màn đăng nhập bằng ô mật khẩu, không theo chữ nút (chữ đã đổi).
+        onLoginPage: !!document.querySelector('input[type="password"]')
       });
     })()`);
     let o = null;

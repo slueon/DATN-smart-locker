@@ -183,6 +183,12 @@ class NotificationApiIntegrationTests {
 
         List<Notification> rows = rowsFor(PHONE_A);
         assertEquals(1, rows.stream().filter(n -> "PICKUP_LEFT_BEHIND".equals(n.getType())).count());
+        // GĐ76 — chỉ báo "quên lấy hàng": không nhắc mã mới, không gắn method để mở thẳng mã.
+        Notification quen = rows.stream().filter(n -> "PICKUP_LEFT_BEHIND".equals(n.getType())).findFirst().orElseThrow();
+        assertEquals("Bạn quên lấy hàng", quen.getTitle());
+        assertNull(quen.getMethod(), "Thông báo quên lấy hàng không được mở thẳng mã QR/OTP");
+        assertFalse(quen.getMessage().contains("mã mới"), "Không được nhắc mã mới: " + quen.getMessage());
+        assertTrue(quen.getMessage().contains("ngăn #1"), "Phải nói rõ ngăn còn hàng: " + quen.getMessage());
         assertEquals(1, rows.stream().filter(n -> "PICKUP_SUCCESS".equals(n.getType())).count(),
                 "API + MQTT cùng chốt vẫn chỉ 1 thông báo PICKUP_SUCCESS");
     }

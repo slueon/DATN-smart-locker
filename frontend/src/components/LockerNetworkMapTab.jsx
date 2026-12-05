@@ -1,5 +1,10 @@
 import React, { useState, useEffect } from 'react';
-import LockerMap, { getLockerStatusInfo } from './LockerMap';
+import LockerMap, {
+  getLockerStatusInfo,
+  getAdminLockerStatusInfo,
+  ADMIN_LEGEND,
+  CUSTOMER_LEGEND,
+} from './LockerMap';
 import { store } from '../services/store';
 import { lockerApi, adminApi, mqttApi } from '../services/api';
 import { fetchDrivingRoute } from '../services/routingApi';
@@ -72,7 +77,6 @@ export default function LockerNetworkMapTab({ currentUser, onNavigateToPickup, o
   const [lockers, setLockers] = useState([]);
   const [selectedLockerId, setSelectedLockerId] = useState('LOCKER_HN_01');
   const [searchQuery, setSearchQuery] = useState('');
-  const [filterStatus, setFilterStatus] = useState('ALL'); // ADMIN: tone sức khoẻ; khác: statusKey
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   /**
@@ -154,7 +158,7 @@ export default function LockerNetworkMapTab({ currentUser, onNavigateToPickup, o
       const res = await lockerApi.getAll();
       const backendLockers = res.data?.data || [];
       if (backendLockers.length === 0) {
-        setMapError('Máy chủ không trả về trạm tủ nào.');
+        setMapError('Chưa có tủ nào.');
         return;
       }
       const fallbackMap = new Map(store.getLockers().map((dl) => [dl.lockerId, dl]));
@@ -188,7 +192,7 @@ export default function LockerNetworkMapTab({ currentUser, onNavigateToPickup, o
       // Giữ danh sách đang hiện, nhưng NÓI RÕ là vừa không tải được — không im lặng.
       setMapError(
         err?.response?.data?.message
-          || 'Không tải được dữ liệu trạm tủ từ máy chủ. Số liệu đang hiện có thể đã cũ.'
+          || 'Không tải được dữ liệu. Số liệu có thể đã cũ.'
       );
     } finally {
       setIsRefreshing(false);
@@ -211,20 +215,12 @@ export default function LockerNetworkMapTab({ currentUser, onNavigateToPickup, o
   // GĐ8 — nhánh ADMIN và nhánh CUSTOMER/SHIPPER có hành vi KHÁC nhau.
   // Nhánh không phải ADMIN phải giữ nguyên 100% hành vi cũ (lọc theo sức chứa, nút điều hướng).
   const isAdmin = currentUser?.role === 'ADMIN';
+  // GĐ63 — MỘT hàm màu cho cả marker, chú giải và thẻ trạm của vai trò đang xem.
+  const resolveStatus = isAdmin ? getAdminLockerStatusInfo : getLockerStatusInfo;
 
-  // Lọc dữ liệu trạm tủ theo tìm kiếm và trạng thái.
-  // ADMIN lọc theo SỨC KHOẺ (suy từ lastHeartbeat); vai trò khác giữ lọc theo sức chứa như cũ.
+  // Lọc dữ liệu trạm tủ theo ô tìm kiếm. GĐ64 — bỏ hàng nút lọc trạng thái: bản đồ chỉ giữ MỘT
+  // chú giải (góc dưới bản đồ), không lặp lại bằng hàng nút "Tất cả / …" phía trên.
   const filteredLockers = lockers.filter((l) => {
-    if (isAdmin) {
-      if (filterStatus !== 'ALL' && getLockerHealth(l).tone !== filterStatus) {
-        return false;
-      }
-    } else {
-      const statusInfo = getLockerStatusInfo(l);
-      if (filterStatus !== 'ALL' && statusInfo.statusKey !== filterStatus) {
-        return false;
-      }
-    }
     if (searchQuery.trim()) {
       // GĐ34 ý 3 — so KHÔNG DẤU cả hai chiều, giữ tìm theo `lockerId` (mã tủ).
       // Chữ hiển thị không đổi: `boDau` chỉ dùng ở đây để so sánh (điều cấm #3).
@@ -280,8 +276,8 @@ export default function LockerNetworkMapTab({ currentUser, onNavigateToPickup, o
    * Đây là con số hữu ích với khách, thay cho "trạm mất kết nối" (họ không cần biết tủ nào chết).
    */
   const tramLayDuocNgay = lockers.filter((l) => {
-    const baoTri = String(l.connectionStatus || l.connection_status || '').toUpperCase() === 'MAINTENANCE';
-    if (baoTri) return false;
+    // GĐ63 — cùng quy tắc với chấm xám "Tạm ngưng" (bảo trì hoặc tủ thật mất kết nối).
+    if (getLockerStatusInfo(l).statusKey === 'PAUSED') return false;
     const avail = l.availableCompartments
       ?? (Array.isArray(l.compartments) ? l.compartments.filter((c) => c.status === 'EMPTY').length : 0);
     return Number(avail) > 0;
@@ -302,7 +298,7 @@ export default function LockerNetworkMapTab({ currentUser, onNavigateToPickup, o
   };
 
   const actionBtnLabel = isAdmin
-    ? 'Xem chi tiết trạm'
+    ? 'Xem chi tiết tủ'
     : currentUser?.role === 'SHIPPER'
     ? 'Đến nạp hàng tại tủ này'
     : 'Xem bưu kiện của tôi';
@@ -329,7 +325,7 @@ export default function LockerNetworkMapTab({ currentUser, onNavigateToPickup, o
       return;
     }
     if (!navigator.geolocation) {
-      setGeoMsg('Trình duyệt này không hỗ trợ lấy vị trí. Bạn có thể tự tìm trạm theo tên.');
+      setGeoMsg('Trình duyệt không hỗ trợ định vị. Hãy tìm tủ theo tên.');
       return;
     }
 
@@ -345,8 +341,8 @@ export default function LockerNetworkMapTab({ currentUser, onNavigateToPickup, o
         // Không im lặng (điều cấm #2): nói rõ vì sao và gợi ý cách khác.
         const biTuChoi = err?.code === 1; // PERMISSION_DENIED
         setGeoMsg(biTuChoi
-          ? 'Trình duyệt không cho lấy vị trí. Bạn có thể tự tìm trạm theo tên.'
-          : 'Không lấy được vị trí (quá 10 giây hoặc mất tín hiệu). Bạn có thể tự tìm trạm theo tên.');
+          ? 'Chưa cấp quyền vị trí. Hãy tìm tủ theo tên.'
+          : 'Không lấy được vị trí. Hãy tìm tủ theo tên.');
         setGeoBusy(false);
       },
       { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
@@ -365,7 +361,7 @@ export default function LockerNetworkMapTab({ currentUser, onNavigateToPickup, o
   const handleShowRoute = async (locker) => {
     if (isAdmin || currentUser?.role === 'SHIPPER' || !locker) return;
     if (!navigator.geolocation) {
-      setRouteMsg('Trình duyệt này không hỗ trợ lấy vị trí thực tế.');
+      setRouteMsg('Trình duyệt không hỗ trợ định vị.');
       return;
     }
     setRouteBusy(true);
@@ -386,8 +382,8 @@ export default function LockerNetworkMapTab({ currentUser, onNavigateToPickup, o
       setGeoMsg(null);
     } catch (err) {
       setRouteMsg(err?.code === 1
-        ? 'Bạn chưa cho phép truy cập vị trí. Hãy bật quyền định vị để xem đường đi.'
-        : 'Không lấy được vị trí thực tế. Kiểm tra GPS rồi thử lại.');
+        ? 'Hãy bật quyền vị trí để xem đường đi.'
+        : 'Không lấy được vị trí. Kiểm tra GPS rồi thử lại.');
       setRouteBusy(false);
       return;
     }
@@ -412,7 +408,7 @@ export default function LockerNetworkMapTab({ currentUser, onNavigateToPickup, o
         geometry: [[origin.lat, origin.lng], [tu.lat, tu.lng]],
         source: 'haversine',
       });
-      setRouteMsg(`Không lấy được đường đi thật (${err?.message || 'lỗi mạng'}). Đang hiện khoảng cách chim bay.`);
+      setRouteMsg('Không tải được đường đi. Đang hiện khoảng cách ước tính.');
     } finally {
       setRouteBusy(false);
     }
@@ -492,7 +488,7 @@ export default function LockerNetworkMapTab({ currentUser, onNavigateToPickup, o
         loadingCompartments: false,
         loadingLogs: false,
         error: compResult.status === 'rejected' || logResult.status === 'rejected'
-          ? 'Một phần dữ liệu không tải được (kiểm tra quyền ADMIN hoặc backend).'
+          ? 'Không tải được một phần dữ liệu.'
           : null,
       };
     });
@@ -641,14 +637,8 @@ export default function LockerNetworkMapTab({ currentUser, onNavigateToPickup, o
       <div className="liquid-glass-card rounded-3xl p-6 sm:p-8 border border-white/90 shadow-xl relative overflow-hidden">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5 relative z-10">
           <div>
-            <div className="flex items-center gap-2 mb-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></span>
-              <span className="text-xs font-mono font-bold text-blue-600 tracking-wider uppercase bg-blue-50/80 px-2.5 py-0.5 rounded-md border border-blue-200/60">
-                Bản Đồ Số
-              </span>
-            </div>
             <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
-              Bản Đồ Mạng Lưới Trạm Tủ
+              Bản đồ tủ
             </h1>
           </div>
 
@@ -658,7 +648,7 @@ export default function LockerNetworkMapTab({ currentUser, onNavigateToPickup, o
             className="ios-btn self-start lg:self-center px-5 py-3 rounded-2xl bg-white/80 hover:bg-white text-slate-800 text-xs font-bold border border-white/90 transition flex items-center gap-2 shadow-md cursor-pointer shrink-0 disabled:opacity-50 active:scale-95"
           >
             <RefreshCw className={`w-3.5 h-3.5 text-blue-600 ${isRefreshing ? 'animate-spin' : ''}`} />
-            <span>{isRefreshing ? 'Đang đồng bộ...' : 'Làm mới trạm tủ'}</span>
+            <span>{isRefreshing ? 'Đang tải…' : 'Làm mới'}</span>
           </button>
         </div>
 
@@ -670,51 +660,49 @@ export default function LockerNetworkMapTab({ currentUser, onNavigateToPickup, o
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
         <div className="liquid-glass-card rounded-3xl p-5 border border-white/90 shadow-md">
           <div className="flex items-center justify-between text-xs text-slate-500 font-semibold mb-1">
-            <span>Tổng Trạm Tủ</span>
+            <span>Số tủ</span>
             <div className="w-7 h-7 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
               <MapPin className="w-4 h-4" />
             </div>
           </div>
-          <div className="text-2xl font-extrabold font-mono text-slate-900">{totalLockers} Trạm</div>
-          <div className="text-[11px] text-slate-400 mt-0.5">Phân tán đô thị</div>
+          <div className="text-2xl font-extrabold font-mono text-slate-900">{totalLockers}</div>
         </div>
 
         <div className="liquid-glass-card rounded-3xl p-5 border border-white/90 shadow-md">
           <div className="flex items-center justify-between text-xs text-slate-500 font-semibold mb-1">
-            <span>Ngăn Trống Khả Dụng</span>
+            <span>Ngăn trống</span>
             <div className="w-7 h-7 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
               <Package className="w-4 h-4" />
             </div>
           </div>
           <div className="text-2xl font-extrabold font-mono text-emerald-600">{totalAvailableSlots} / {totalSlots}</div>
-          <div className="text-[11px] text-slate-400 mt-0.5">Sẵn sàng nhận hàng</div>
         </div>
 
         <div className="liquid-glass-card rounded-3xl p-5 border border-white/90 shadow-md">
           <div className="flex items-center justify-between text-xs text-slate-500 font-semibold mb-1">
             {/* GĐ34 4b — nhánh KHÁCH đổi nghĩa 2 KPI cho hữu ích; ADMIN giữ nguyên 100%
                 (điều cấm #1): "tủ nào dùng được" hữu ích hơn "tủ nào chết". */}
-            <span>{isAdmin ? 'Trạng Thái Kết Nối' : 'Ngăn Trống Gần Nhất'}</span>
+            <span>{isAdmin ? 'Đang online' : 'Gần bạn nhất'}</span>
             <div className="w-7 h-7 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
               <Radio className="w-4 h-4" />
             </div>
           </div>
           {isAdmin ? (
             <>
-              <div className="text-2xl font-extrabold font-mono text-slate-900">{onlineCount} / {totalLockers} Online</div>
-              <div className="text-[11px] text-emerald-600 font-medium mt-0.5">Kết nối trực tuyến</div>
+              <div className="text-2xl font-extrabold font-mono text-slate-900">{onlineCount} / {totalLockers}</div>
             </>
           ) : (
             <>
               <div className="text-2xl font-extrabold font-mono text-slate-900">
                 {(() => {
-                  // Đã bật định vị → số ngăn trống của tủ GẦN NHẤT; chưa bật → tổng ngăn trống.
-                  if (!userPos || !hienThiLockers.length) return `${totalAvailableSlots} ngăn`;
+                  // Đã bật định vị → số ngăn trống của tủ GẦN NHẤT; chưa bật → "—" (GĐ65: trước đây
+                  // hiện tổng ngăn trống, trùng ô "Ngăn trống" bên cạnh và mâu thuẫn tiêu đề).
+                  if (!userPos || !hienThiLockers.length) return '—';
                   const ganNhat = hienThiLockers
                     .map((l) => ({ l, km: khoangCachToi(l) }))
                     .filter((x) => x.km != null)
                     .sort((a, b) => a.km - b.km)[0];
-                  if (!ganNhat) return `${totalAvailableSlots} ngăn`;
+                  if (!ganNhat) return '—';
                   const avail = ganNhat.l.availableCompartments
                     ?? (Array.isArray(ganNhat.l.compartments)
                       ? ganNhat.l.compartments.filter((c) => c.status === 'EMPTY').length : 0);
@@ -722,7 +710,7 @@ export default function LockerNetworkMapTab({ currentUser, onNavigateToPickup, o
                 })()}
               </div>
               <div className="text-[11px] text-emerald-600 font-medium mt-0.5">
-                {userPos ? 'Ở trạm gần bạn nhất' : 'Tổng số ngăn trống'}
+                {userPos ? 'Ngăn trống ở tủ gần nhất' : 'Bấm "Gần tôi" để xem'}
               </div>
             </>
           )}
@@ -734,7 +722,7 @@ export default function LockerNetworkMapTab({ currentUser, onNavigateToPickup, o
                 Nay thay bằng số trạm KHÔNG online, suy thật từ `lastHeartbeat`: con số admin
                 cần để biết có trạm nào đang chết.
                 GĐ34 4b — nhánh KHÁCH đổi thành "Trạm lấy được ngay"; ADMIN giữ nguyên. */}
-            <span>{isAdmin ? 'Trạm mất kết nối' : 'Trạm lấy được ngay'}</span>
+            <span>{isAdmin ? 'Mất kết nối' : 'Tủ dùng được'}</span>
             <div className={`w-7 h-7 rounded-xl flex items-center justify-center ${
               isAdmin ? 'bg-rose-50 text-rose-600' : 'bg-emerald-50 text-emerald-600'
             }`}>
@@ -747,7 +735,7 @@ export default function LockerNetworkMapTab({ currentUser, onNavigateToPickup, o
                 {offlineCount} / {totalLockers}
               </div>
               <div className="text-[11px] text-slate-400 mt-0.5">
-                {offlineCount > 0 ? 'Cần kiểm tra — suy từ nhịp tim' : 'Tất cả trạm đều phản hồi'}
+                {offlineCount > 0 ? 'Cần kiểm tra' : 'Tất cả đều ổn'}
               </div>
             </>
           ) : (
@@ -755,7 +743,7 @@ export default function LockerNetworkMapTab({ currentUser, onNavigateToPickup, o
               <div className="text-2xl font-extrabold font-mono text-emerald-600">
                 {tramLayDuocNgay} / {totalLockers}
               </div>
-              <div className="text-[11px] text-slate-400 mt-0.5">Còn ngăn trống, không bảo trì</div>
+              <div className="text-[11px] text-slate-400 mt-0.5">Còn ngăn trống</div>
             </>
           )}
         </div>
@@ -768,7 +756,7 @@ export default function LockerNetworkMapTab({ currentUser, onNavigateToPickup, o
           <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
             type="text"
-            placeholder="Tìm kiếm trạm tủ (KTX A1, Thư Viện)..."
+            placeholder="Tìm tủ, VD: KTX A1"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="w-full bg-white/80 border border-white/90 rounded-2xl pl-10 pr-4 py-2.5 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 shadow-2xs transition"
@@ -791,35 +779,6 @@ export default function LockerNetworkMapTab({ currentUser, onNavigateToPickup, o
             {geoBusy ? 'Đang lấy vị trí…' : sortByDistance ? 'Đang ở gần tôi' : 'Gần tôi'}
           </button>
         )}
-
-        {/* 3-Color Status Filter Pills — GĐ8: ADMIN lọc theo SỨC KHOẺ, vai trò khác theo sức chứa */}
-        <div className="ios-segmented-tray flex items-center gap-1 overflow-x-auto p-1">
-          {(isAdmin
-            ? [
-                { key: 'ALL', label: 'Tất cả' },
-                { key: 'emerald', label: '🟢 Online' },
-                { key: 'amber', label: '🟡 Không rõ' },
-                { key: 'rose', label: '🔴 Mất kết nối' },
-              ]
-            : [
-                { key: 'ALL', label: 'Tất cả' },
-                { key: 'AVAILABLE', label: '🟢 Rỗi' },
-                { key: 'FULL', label: '🔴 Bận' },
-                // GĐ34 4c — khách không cần lọc "tủ hỏng", nhưng cần biết tủ đang sửa.
-                { key: 'MAINTENANCE', label: '🟡 Đang bảo trì' },
-              ]
-          ).map((item) => (
-            <button
-              key={item.key}
-              onClick={() => setFilterStatus(item.key)}
-              className={`ios-segmented-pill whitespace-nowrap text-xs ${
-                filterStatus === item.key ? 'active font-bold text-blue-700' : 'text-slate-600'
-              }`}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
       </div>
 
       {/* GĐ34 ý 1 — banner giải thích khi không lấy được vị trí (không im lặng). */}
@@ -865,6 +824,9 @@ export default function LockerNetworkMapTab({ currentUser, onNavigateToPickup, o
             // không được thấy vị trí khách / tuyến đường / nút "Gần tôi").
             userPos={isAdmin ? null : userPos}
             routeInfo={isAdmin ? null : routeInfo}
+            getStatusInfo={resolveStatus}
+            legendItems={isAdmin ? ADMIN_LEGEND : CUSTOMER_LEGEND}
+            showCoordinates={isAdmin}
           />
         </div>
 
@@ -873,9 +835,9 @@ export default function LockerNetworkMapTab({ currentUser, onNavigateToPickup, o
           <div className="space-y-3">
             <div className="flex items-center justify-between px-1">
               <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">
-                Danh sách trạm tủ ({filteredLockers.length})
+                Danh sách tủ ({filteredLockers.length})
               </span>
-              <span className="text-[11px] text-slate-400">Nhấp thẻ để định vị</span>
+              <span className="text-[11px] text-slate-400">Bấm để xem vị trí</span>
             </div>
 
             <div className="max-h-[580px] overflow-y-auto pr-1 space-y-3 custom-scrollbar">
@@ -898,12 +860,12 @@ export default function LockerNetworkMapTab({ currentUser, onNavigateToPickup, o
               </div>
             ) : hienThiLockers.length === 0 ? (
               <div className="p-8 text-center text-xs text-slate-500 liquid-glass-card rounded-3xl border border-white/90 shadow-sm">
-                Không tìm thấy trạm tủ phù hợp với bộ lọc hiện tại.
+                Không tìm thấy tủ nào.
               </div>
             ) : (
               hienThiLockers.map((locker) => {
                 const isSelected = locker.lockerId === selectedLockerId;
-                const statusInfo = getLockerStatusInfo(locker);
+                const statusInfo = resolveStatus(locker);
                 const avail = locker.availableCompartments ?? (Array.isArray(locker.compartments) ? locker.compartments.filter(c => c.status === 'EMPTY').length : 0);
                 const total = locker.totalCompartments ?? (Array.isArray(locker.compartments) ? locker.compartments.length : 2);
 
@@ -948,37 +910,16 @@ export default function LockerNetworkMapTab({ currentUser, onNavigateToPickup, o
                       <span>{locker.address}</span>
                     </p>
 
-                    {/* GĐ34 ý 4a + ý 1 — nhãn "Lấy được ngay" và khoảng cách (chỉ nhánh khách).
-                        Nhãn dựa trên trạng thái THẬT: có ngăn EMPTY và tủ không bảo trì. */}
-                    {!isAdmin && (() => {
-                      const baoTri = String(locker.connectionStatus || locker.connection_status || '')
-                        .toUpperCase() === 'MAINTENANCE';
-                      const conTrong = Number(avail) > 0;
-                      const km = khoangCachToi(locker);
-                      const nhan = baoTri
-                        ? { text: 'Đang bảo trì', cls: 'bg-slate-100 text-slate-600 border-slate-200' }
-                        : conTrong
-                          ? { text: `Lấy được ngay · còn ${avail} ngăn`, cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' }
-                          : { text: 'Tạm hết ngăn', cls: 'bg-slate-100 text-slate-600 border-slate-200' };
-                      return (
-                        <div className="flex flex-wrap items-center gap-1.5 mb-2">
-                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${nhan.cls}`}>
-                            {nhan.text}
-                          </span>
-                          {/* Tủ ảo: khách không hiểu "tủ ảo" — nói rõ là tủ demo, chưa có thiết bị. */}
-                          {locker.isVirtual === true && (
-                            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full border bg-amber-50 text-amber-800 border-amber-200">
-                              tủ demo — chưa có thiết bị
-                            </span>
-                          )}
-                          {km != null && (
-                            <span className="text-[10px] font-mono font-bold text-blue-700 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded-full">
-                              {formatKm(km)}
-                            </span>
-                          )}
-                        </div>
-                      );
-                    })()}
+                    {/* GĐ65 — khách chỉ còn chip khoảng cách. Nhãn "Lấy được ngay · còn N ngăn" bị bỏ
+                        vì lặp badge trạng thái + dòng "Ngăn trống"; chữ "tủ demo" bị bỏ vì thông tin
+                        tủ ảo chỉ dành cho admin (docs/QUY-TAC-VIET-CHU.md, quy tắc 3 và 7). */}
+                    {!isAdmin && khoangCachToi(locker) != null && (
+                      <div className="flex flex-wrap items-center gap-1.5 mb-2">
+                        <span className="text-[10px] font-mono font-bold text-blue-700 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded-full">
+                          {formatKm(khoangCachToi(locker))}
+                        </span>
+                      </div>
+                    )}
 
                     {/* Chỉ khách được xem tuyến đường từ GPS hiện tại tới tủ. */}
                     {!isAdmin && currentUser?.role !== 'SHIPPER' && (
@@ -987,11 +928,11 @@ export default function LockerNetworkMapTab({ currentUser, onNavigateToPickup, o
                           type="button"
                           onClick={(e) => { e.stopPropagation(); handleShowRoute(locker); }}
                           disabled={routeBusy}
-                          title="Lấy vị trí GPS hiện tại và xem đường đi tới trạm này"
+                          title="Xem đường đi tới tủ này"
                           className="w-full py-1.5 rounded-xl border border-blue-200 bg-blue-50/70 text-blue-700 text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed hover:bg-blue-100 transition"
                         >
                           <Route className="w-3.5 h-3.5" />
-                          {routeBusy ? 'Đang định vị / tính đường…' : 'Xem đường đi'}
+                          {routeBusy ? 'Đang tìm đường…' : 'Xem đường đi'}
                         </button>
 
                         {routeInfo && routeInfo.lockerId === locker.lockerId && (
@@ -1004,11 +945,11 @@ export default function LockerNetworkMapTab({ currentUser, onNavigateToPickup, o
                               {/* Nhãn NGUỒN bắt buộc: đường đi thật vs chim bay (amber). */}
                               {routeInfo.source === 'osrm' ? (
                                 <span className="px-1.5 py-0.5 rounded-full border bg-emerald-50 text-emerald-700 border-emerald-200 font-semibold">
-                                  đường đi thực tế
+                                  đường thật
                                 </span>
                               ) : (
                                 <span className="px-1.5 py-0.5 rounded-full border bg-amber-50 text-amber-800 border-amber-300 font-semibold">
-                                  chim bay
+                                  ước tính
                                 </span>
                               )}
                             </div>
@@ -1029,7 +970,7 @@ export default function LockerNetworkMapTab({ currentUser, onNavigateToPickup, o
                     {/* Capacity Progress Bar */}
                     <div className="space-y-1.5 mb-3">
                       <div className="flex justify-between text-[11px] font-medium text-slate-500">
-                        <span>Ngăn khả dụng:</span>
+                        <span>Ngăn trống</span>
                         <span className="font-mono text-slate-900"><b>{avail}</b> / {total} ngăn</span>
                       </div>
                       <div className="w-full bg-slate-200/60 rounded-full h-1.5 overflow-hidden">
@@ -1037,17 +978,22 @@ export default function LockerNetworkMapTab({ currentUser, onNavigateToPickup, o
                           className="h-full rounded-full transition-all duration-300"
                           style={{
                             width: `${(avail / total) * 100}%`,
-                            backgroundColor: statusInfo.dotColor,
+                            // GĐ63 — admin: màu chấm là sức khoẻ, không phải sức chứa ⇒ thanh
+                            // sức chứa dùng xanh dương trung tính để không mang nghĩa thứ hai.
+                            backgroundColor: isAdmin ? '#3b82f6' : statusInfo.dotColor,
                           }}
                         />
                       </div>
                     </div>
 
                     {/* Coordinates & Action */}
-                    <div className="flex items-center justify-between pt-2.5 border-t border-slate-100 text-[10px]">
-                      <span className="font-mono text-slate-400">
-                        WGS84: {locker.latitude.toFixed(4)}, {locker.longitude.toFixed(4)}
-                      </span>
+                    <div className={`flex items-center pt-2.5 border-t border-slate-100 text-[10px] ${isAdmin ? 'justify-between' : 'justify-end'}`}>
+                      {/* Toạ độ chỉ admin thấy (quy tắc 7). */}
+                      {isAdmin && (
+                        <span className="font-mono text-slate-400">
+                          {locker.latitude.toFixed(4)}, {locker.longitude.toFixed(4)}
+                        </span>
+                      )}
 
                       <button
                         onClick={(e) => {
@@ -1060,7 +1006,7 @@ export default function LockerNetworkMapTab({ currentUser, onNavigateToPickup, o
                             không phải "Bưu kiện" như trước khi nút đó là nút chết. */}
                         <span>
                           {isAdmin
-                            ? 'Chi tiết trạm'
+                            ? 'Chi tiết tủ'
                             : currentUser?.role === 'SHIPPER'
                             ? 'Nạp hàng'
                             : 'Bưu kiện'}
@@ -1195,8 +1141,8 @@ export default function LockerNetworkMapTab({ currentUser, onNavigateToPickup, o
                   Xác nhận mở khẩn cấp ngăn #{unlockTarget} của {detail.locker.lockerId}?
                 </p>
                 <p className="text-[10px] text-rose-700">
-                  Thao tác này <strong>giải phóng ngăn về EMPTY</strong> và gỡ liên kết đơn hàng
-                  đang trỏ tới ngăn. Nếu bên trong còn kiện hàng thật thì dấu vết sẽ mất.
+                  Ngăn sẽ <strong>về trạng thái trống</strong> và bỏ liên kết với đơn hàng.
+                  Nếu bên trong còn hàng, sẽ không truy lại được.
                 </p>
                 <div className="flex gap-2">
                   <button
@@ -1226,7 +1172,7 @@ export default function LockerNetworkMapTab({ currentUser, onNavigateToPickup, o
             <div className="flex items-center justify-between mb-2">
               <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
                 <Wrench className="w-3 h-3 inline mr-1" />
-                Bảo trì trạm
+                Bảo trì tủ
               </span>
               {(() => {
                 const isMaint = String(detail.locker.connectionStatus || '').toUpperCase() === 'MAINTENANCE';
@@ -1271,8 +1217,7 @@ export default function LockerNetworkMapTab({ currentUser, onNavigateToPickup, o
                 </p>
                 {maintenanceTarget.scope === 'locker' && maintenanceTarget.lock && (
                   <p className="text-[10px] text-amber-700">
-                    Nếu tủ còn đơn đang chờ nạp, hệ thống sẽ từ chối và liệt kê mã đơn —
-                    cần chuyển các đơn đó sang tủ khác trước.
+                    Tủ còn đơn chờ nạp sẽ không khoá được. Hãy chuyển đơn sang tủ khác trước.
                   </p>
                 )}
                 <div className="flex gap-2">
@@ -1321,7 +1266,7 @@ export default function LockerNetworkMapTab({ currentUser, onNavigateToPickup, o
               Nhật ký bảo trì {loadingMaintenanceLogs ? '(đang tải…)' : `(${maintenanceLogs.length})`}
             </span>
             {!loadingMaintenanceLogs && maintenanceLogs.length === 0 && (
-              <p className="text-[11px] text-slate-500 italic">Chưa có lần bảo trì nào cho trạm này.</p>
+              <p className="text-[11px] text-slate-500 italic">Chưa có lần bảo trì nào.</p>
             )}
             {maintenanceLogs.length > 0 && (
               <div className="overflow-x-auto">
@@ -1369,10 +1314,10 @@ export default function LockerNetworkMapTab({ currentUser, onNavigateToPickup, o
           <div>
             <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-2">
               <Clock className="w-3 h-3 inline mr-1" />
-              Lịch sử mở tủ {detail.loadingLogs ? '(đang tải…)' : `(${detail.logs.length} lệnh gần nhất)`}
+              Lịch sử mở tủ {detail.loadingLogs ? '(đang tải…)' : `(${detail.logs.length} lần gần nhất)`}
             </span>
             {!detail.loadingLogs && detail.logs.length === 0 && (
-              <p className="text-[11px] text-slate-500 italic">Chưa có lệnh mở tủ nào cho trạm này.</p>
+              <p className="text-[11px] text-slate-500 italic">Chưa có lần mở tủ nào.</p>
             )}
             {detail.logs.length > 0 && (
               <div className="overflow-x-auto">
