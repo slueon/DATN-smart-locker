@@ -268,7 +268,7 @@ export default function LockerNetworkMapTab({ currentUser, onNavigateToPickup, o
   // Lý do: DB ghi `ONLINE` cho cả 10 tủ dù có tủ im 3 ngày (backend không có scheduler chuyển
   // OFFLINE). Code cũ đếm theo `connectionStatus` nên luôn ra 10/10 — con số vô nghĩa.
   const onlineCount = lockers.filter((l) => getLockerHealth(l).tone === 'emerald').length;
-  // Số trạm KHÔNG online (vàng + đỏ) — dùng thay KPI "100% WGS84" cứng.
+  // Số trạm Offline (đỏ) — dùng thay KPI "100% WGS84" cứng.
   const offlineCount = totalLockers - onlineCount;
 
   /**
@@ -722,7 +722,7 @@ export default function LockerNetworkMapTab({ currentUser, onNavigateToPickup, o
                 Nay thay bằng số trạm KHÔNG online, suy thật từ `lastHeartbeat`: con số admin
                 cần để biết có trạm nào đang chết.
                 GĐ34 4b — nhánh KHÁCH đổi thành "Trạm lấy được ngay"; ADMIN giữ nguyên. */}
-            <span>{isAdmin ? 'Mất kết nối' : 'Tủ dùng được'}</span>
+            <span>{isAdmin ? 'Offline' : 'Tủ dùng được'}</span>
             <div className={`w-7 h-7 rounded-xl flex items-center justify-center ${
               isAdmin ? 'bg-rose-50 text-rose-600' : 'bg-emerald-50 text-emerald-600'
             }`}>
