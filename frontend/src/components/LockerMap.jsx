@@ -11,15 +11,14 @@ import { getLockerHealth } from '../utils/lockerHealth';
  * chỗ)" — HN_01 hiện đỏ "Bận" trong khi thực ra là tủ cần kiểm tra. Nay mỗi vai trò có bộ màu
  * riêng và chú giải/bộ lọc đọc CÙNG bộ đó:
  * <ul>
- *   <li><b>Admin</b> — theo KẾT NỐI (nhịp tim): xanh Online · vàng Không rõ · đỏ Mất kết nối ·
- *       xám đậm 🔧 Bảo trì. Sức chứa vẫn đọc ở chữ "N Ngăn".</li>
+ *   <li><b>Admin</b> — GĐ66: chỉ theo tình trạng tủ: xanh Online · đỏ Offline · xám 🔧 Bảo trì.
+ *       Còn/hết chỗ đọc ở nhãn "N trống" trên chấm.</li>
  *   <li><b>Khách</b> — theo việc DÙNG ĐƯỢC KHÔNG: xanh Còn chỗ · đỏ Hết chỗ · xám nhạt Tạm ngưng
  *       (gộp bảo trì + mất kết nối — khách không cần biết vì sao).</li>
  * </ul>
  */
 const PALETTE = {
   emerald: { dotColor: '#10b981', badgeBg: '#f0fdf4', badgeText: '#15803d', borderColor: '#86efac' },
-  amber: { dotColor: '#f59e0b', badgeBg: '#fffbeb', badgeText: '#b45309', borderColor: '#fcd34d' },
   rose: { dotColor: '#ef4444', badgeBg: '#fef2f2', badgeText: '#b91c1c', borderColor: '#fca5a5' },
   maintenance: { dotColor: '#475569', badgeBg: '#f1f5f9', badgeText: '#334155', borderColor: '#94a3b8' },
   paused: { dotColor: '#94a3b8', badgeBg: '#f8fafc', badgeText: '#475569', borderColor: '#cbd5e1' },
@@ -35,25 +34,30 @@ export const CUSTOMER_LEGEND = [
   { color: PALETTE.paused.dotColor, label: 'Tạm ngưng' },
 ];
 
-/** Chú giải bản đồ ADMIN — khớp `getAdminLockerStatusInfo` và các nút lọc sức khoẻ. */
+/** Chú giải bản đồ ADMIN — khớp `getAdminLockerStatusInfo`. */
 export const ADMIN_LEGEND = [
   { color: PALETTE.emerald.dotColor, label: 'Online' },
-  { color: PALETTE.amber.dotColor, label: 'Không rõ' },
-  { color: PALETTE.rose.dotColor, label: 'Mất kết nối' },
+  { color: PALETTE.rose.dotColor, label: 'Offline' },
   { color: PALETTE.maintenance.dotColor, label: 'Bảo trì 🔧' },
 ];
 
+/** Số ngăn trống của tủ. Thiếu cả hai trường thì coi là còn chỗ (giữ hành vi cũ của khách). */
+const countAvailable = (locker) => locker.availableCompartments ?? (
+  Array.isArray(locker.compartments)
+    ? locker.compartments.filter((c) => c.status === 'EMPTY').length
+    : 1
+);
+
 /**
- * GĐ63 — trạng thái marker cho ADMIN: tô theo SỨC KHOẺ kết nối (cùng nguồn với nút lọc
- * `🟢 Online / 🟡 Không rõ / 🔴 Mất kết nối`). `statusKey` = tone để bộ lọc so khớp trực tiếp.
- * Bảo trì đứng trước: tủ cố tình khoá không được vẽ như tủ hỏng.
+ * GĐ66 — trạng thái marker cho ADMIN: Bảo trì (xám) đứng trước, còn lại theo nhịp tim — xanh
+ * Online, đỏ Offline. Tủ ảo luôn Online (nhãn "Online (tủ ảo)").
  */
 export const getAdminLockerStatusInfo = (locker) => {
   if (isMaintenanceLocker(locker)) {
     return { statusKey: 'MAINTENANCE', label: 'Bảo trì', isMaintenance: true, ...PALETTE.maintenance };
   }
   const health = getLockerHealth(locker);
-  return { statusKey: health.tone, label: health.label, ...PALETTE[health.tone] };
+  return { statusKey: health.tone === 'emerald' ? 'ONLINE' : 'OFFLINE', label: health.label, ...PALETTE[health.tone] };
 };
 
 const escapeHtml = (unsafe) => {
@@ -81,20 +85,16 @@ export const getLockerStatusInfo = (locker) => {
     return { statusKey: 'PAUSED', label: 'Tạm ngưng', isMaintenance: true, ...PALETTE.paused };
   }
   // GĐ63 — trước đây chỉ dựa `connectionStatus === 'OFFLINE'`, mà backend không bao giờ đặt
-  // giá trị đó (xem utils/lockerHealth.js) ⇒ màu xám không bao giờ hiện. Nay tủ THẬT im quá
-  // 60 phút (tone 'rose') cũng là "Tạm ngưng". Tủ ảo không có nhịp tim nên bỏ qua kiểm này.
+  // giá trị đó (xem utils/lockerHealth.js) ⇒ màu xám không bao giờ hiện. Nay tủ THẬT mất kết
+  // nối (nhịp tim quá 5 phút, GĐ66) cũng là "Tạm ngưng". Tủ ảo luôn tone 'emerald' nên không dính.
   const isOffline = locker.status === 'OFFLINE'
     || locker.connectionStatus === 'OFFLINE'
     || locker.connection_status === 'OFFLINE'
-    || getLockerHealth(locker).tone === 'rose';
+    || getLockerHealth(locker).tone !== 'emerald';
   if (isOffline) {
     return { statusKey: 'PAUSED', label: 'Tạm ngưng', ...PALETTE.paused };
   }
-  const available = locker.availableCompartments ?? (
-    Array.isArray(locker.compartments)
-      ? locker.compartments.filter((c) => c.status === 'EMPTY').length
-      : 1
-  );
+  const available = countAvailable(locker);
   // GĐ12 — TỦ ẢO: giữ nguyên logic sức chứa (Rỗi/Bận) vì đó là thông tin thật của tủ, nhưng
   // nhãn phụ ghi rõ "(tủ ảo)" để không ai tưởng đây là thiết bị đang chạy. Tủ ảo KHÔNG rơi vào
   // nhánh OFFLINE ở trên: nhánh đó dựa `connectionStatus`, mà tủ ảo luôn có 'ONLINE'.

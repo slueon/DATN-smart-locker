@@ -206,14 +206,12 @@ export default function AdminTab({ currentUser }) {
   // Tailwind riêng của màn admin (bản đồ dùng mã màu hex, không dùng class).
   const healthBadgeClass = (tone) => {
     if (tone === 'emerald') return 'bg-emerald-50 text-emerald-700 border-emerald-200';
-    if (tone === 'amber') return 'bg-amber-50 text-amber-800 border-amber-300';
     if (tone === 'rose') return 'bg-rose-50 text-rose-700 border-rose-200';
     return 'bg-slate-100 text-slate-600 border-slate-300';
   };
 
   const healthDotClass = (tone) => {
     if (tone === 'emerald') return 'bg-emerald-500 animate-pulse';
-    if (tone === 'amber') return 'bg-amber-500';
     if (tone === 'rose') return 'bg-rose-500';
     return 'bg-slate-400';
   };
@@ -701,10 +699,10 @@ export default function AdminTab({ currentUser }) {
                 <span className={`w-2 h-2 rounded-full inline-block ${
                   realLockers.length > 0 && realOnline === realLockers.length
                     ? 'bg-emerald-500 animate-pulse'
-                    : 'bg-amber-500'
+                    : 'bg-rose-500'
                 }`} />
                 <span>
-                  <strong className={realLockers.length > 0 && realOnline === realLockers.length ? 'text-emerald-700' : 'text-amber-700'}>
+                  <strong className={realLockers.length > 0 && realOnline === realLockers.length ? 'text-emerald-700' : 'text-rose-700'}>
                     {realOnline}/{realLockers.length}
                   </strong>
                   {' '}tủ thật đang online

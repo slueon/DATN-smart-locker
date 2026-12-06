@@ -12,10 +12,8 @@
  * Nguồn sự thật duy nhất là `lastHeartbeat`.
  */
 
-/** Dưới ngưỡng này: coi là đang online. */
+/** Dưới ngưỡng này: coi là đang online. Quá ngưỡng: Offline (bỏ mức "Không rõ" ở GĐ66). */
 export const HEARTBEAT_FRESH_MS = 5 * 60 * 1000;
-/** Trên ngưỡng này: coi là mất kết nối hẳn. */
-export const HEARTBEAT_STALE_MS = 60 * 60 * 1000;
 
 /**
  * Thời gian tương đối tiếng Việt: "vừa xong" / "12 phút trước" / "2 ngày trước".
@@ -43,11 +41,11 @@ export const formatRelativeTime = (iso) => {
  * theo hướng ngược lại (chúng không hỏng, chúng không tồn tại về mặt thiết bị). Nhánh này phải
  * đứng TRƯỚC mọi nhánh dựa trên {@code ageMs}.
  *
- * <p><b>Tủ thật</b> — giữ nguyên 3 mức cũ theo nhịp tim, KHÔNG nới lỏng: đó là mục đích của
- * việc theo dõi tủ thật.
+ * <p><b>Tủ thật</b> — GĐ66: chỉ còn 2 mức. Nhịp tim &lt; 5 phút là Online (xanh), còn lại là
+ * Offline (đỏ). Bỏ mức "Không rõ" 5–60 phút để admin chỉ phải đọc xanh/đỏ/xám.
  *
- * @returns {{key: string, label: string, tone: 'emerald'|'amber'|'rose', rel: string, ageMs: number|null, isVirtual: boolean}}
- *   `tone` dùng để tô màu: emerald = xanh, amber = vàng, rose = đỏ.
+ * @returns {{key: string, label: string, tone: 'emerald'|'rose', rel: string, ageMs: number|null, isVirtual: boolean}}
+ *   `tone` dùng để tô màu: emerald = xanh (online), rose = đỏ (offline).
  */
 export const getLockerHealth = (locker) => {
   const hb = locker?.lastHeartbeat ? new Date(locker.lastHeartbeat).getTime() : null;
@@ -64,11 +62,8 @@ export const getLockerHealth = (locker) => {
   if (ageMs == null) {
     return { key: 'NEVER', label: 'Chưa có tín hiệu', tone: 'rose', rel, ageMs, isVirtual };
   }
-  if (ageMs > HEARTBEAT_STALE_MS) {
-    return { key: 'STALE', label: 'Mất kết nối', tone: 'rose', rel, ageMs, isVirtual };
-  }
   if (ageMs > HEARTBEAT_FRESH_MS) {
-    return { key: 'UNKNOWN', label: 'Không rõ', tone: 'amber', rel, ageMs, isVirtual };
+    return { key: 'STALE', label: 'Offline', tone: 'rose', rel, ageMs, isVirtual };
   }
   return { key: 'ONLINE', label: 'Online', tone: 'emerald', rel, ageMs, isVirtual };
 };
@@ -76,6 +71,5 @@ export const getLockerHealth = (locker) => {
 /** Màu hex ứng với tone — dùng cho Leaflet (nhận chuỗi màu, không nhận class Tailwind). */
 export const TONE_HEX = {
   emerald: '#10b981',
-  amber: '#f59e0b',
   rose: '#ef4444',
 };
