@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import { getLockerStatusInfo, CUSTOMER_LEGEND } from './LockerMap';
 import { lockerApi, shipperApi } from '../services/api';
 // GĐ14 — lộ trình lái xe THẬT từ OSRM; lỗi thì fallback Haversine kèm nhãn cảnh báo.
 import { fetchDrivingRoute } from '../services/routingApi';
@@ -153,13 +154,16 @@ const TONE_COLOR = {
   slate: '#475569',
 };
 
-/** GĐ63 — chú giải bản đồ lộ trình, cùng màu với marker và badge trong panel. */
-const SHIPPER_LEGEND = [
-  { tone: 'emerald', label: 'Online' },
-  { tone: 'amber', label: 'Không rõ' },
-  { tone: 'rose', label: 'Mất kết nối' },
-  { tone: 'slate', label: 'Bảo trì 🔧' },
-];
+/**
+ * GĐ78 — màu điểm dừng theo CHỖ TRỐNG, cùng màu và nhãn với bản đồ khách. Không đọc được số ngăn
+ * của tủ thì ghi rõ là chưa biết, không tô xanh "Còn chỗ".
+ */
+const getStopStatus = (stop) => {
+  const info = getLockerStatusInfo(stop);
+  return info.statusKey === 'AVAILABLE' && stop.availableCompartments == null
+    ? { statusKey: 'UNKNOWN', dotColor: '#64748b', label: 'Chưa rõ chỗ trống' }
+    : info;
+};
 
 const TONE_BADGE = {
   emerald: 'bg-emerald-50 text-emerald-700 border-emerald-200',
@@ -273,10 +277,11 @@ export default function ShipperRouteMap({ currentUser }) {
       const byLocker = new Map();
       orders.forEach((o) => {
         if (!o.lockerId) return;
-        if (!byLocker.has(o.lockerId)) byLocker.set(o.lockerId, { count: 0, orderIds: [] });
+        if (!byLocker.has(o.lockerId)) byLocker.set(o.lockerId, { count: 0, orderIds: [], reservedIdx: new Set() });
         const agg = byLocker.get(o.lockerId);
         agg.count += 1;
         agg.orderIds.push(o.orderId);
+        if (o.compartmentIndex != null) agg.reservedIdx.add(o.compartmentIndex);
       });
 
       const stops = [];
@@ -297,12 +302,26 @@ export default function ShipperRouteMap({ currentUser }) {
           // rơi về nhánh suy theo nhịp tim → popup ghi "Mất kết nối" và dòng đếm trên đầu trang
           // báo "N tủ mất kết nối" trong khi thực tế chỉ có tủ thật cần theo dõi.
           isVirtual: locker.isVirtual === true,
-          // GĐ63 — chép cả trạng thái bảo trì để marker tô xám đậm 🔧 thay vì xanh/đỏ.
+          // GĐ63 — chép cả trạng thái bảo trì để marker thành "Tạm ngưng" thay vì xanh/đỏ.
           connectionStatus: locker.connectionStatus,
           orderCount: agg.count,
           orderIds: agg.orderIds,
         });
       });
+
+      // GĐ78 — API danh sách tủ không có số ngăn trống nên hỏi riêng từng điểm dừng. Một tủ lỗi chỉ
+      // làm tủ đó "Chưa rõ chỗ trống", không làm hỏng cả lộ trình. Ngăn đã đặt trước cho chính đơn
+      // shipper sắp nạp vẫn là chỗ dùng được, không tính là hết chỗ.
+      await Promise.all(stops.map(async (stop) => {
+        try {
+          const res = await lockerApi.getCompartments(stop.lockerId);
+          const { reservedIdx } = byLocker.get(stop.lockerId);
+          stop.availableCompartments = (res?.data?.data || []).filter((c) => c.status === 'EMPTY'
+            || (c.status === 'RESERVED' && reservedIdx.has(c.compIndex))).length;
+        } catch {
+          stop.availableCompartments = null;
+        }
+      }));
 
       // ─── GĐ14: LẤY LỘ TRÌNH THẬT TỪ OSRM ───
       //
@@ -501,10 +520,11 @@ export default function ShipperRouteMap({ currentUser }) {
     }).addTo(map);
     layersRef.current.push(polyline);
 
-    // Marker đánh số thứ tự 1,2,3… Màu theo trạng thái kết nối thật của tủ.
+    // Marker đánh số thứ tự 1,2,3… Màu theo chỗ trống của tủ (GĐ78).
     route.forEach((stop, idx) => {
       const health = getLockerHealth(stop);
-      const color = TONE_COLOR[health.tone] || '#64748b';
+      const status = getStopStatus(stop);
+      const color = status.dotColor;
       const warn = health.tone === 'rose' ? '⚠ ' : '';
       const icon = L.divIcon({
         className: 'shipper-route-marker',
@@ -523,7 +543,8 @@ export default function ShipperRouteMap({ currentUser }) {
           `<div style="min-width:170px">
              <b>${idx + 1}. ${escapeHtml(stop.name)}</b><br/>
              <span style="color:#475569;font-size:11px">${escapeHtml(stop.lockerId)}</span><br/>
-             <span style="color:${color};font-weight:700;font-size:11px">${warn}${health.label} · ${formatAge(health.ageMs)}</span><br/>
+             <span style="color:${color};font-weight:700;font-size:11px">${status.label}</span><br/>
+             <span style="color:${TONE_COLOR[health.tone] || '#64748b'};font-size:11px">${warn}${health.label} · ${formatAge(health.ageMs)}</span><br/>
              <span style="font-size:11px">${stop.orderCount} kiện cần nạp · chặng ${stop.legKm} km</span>
            </div>`
         );
@@ -701,11 +722,11 @@ export default function ShipperRouteMap({ currentUser }) {
         {/* Bản đồ */}
         <div className="lg:col-span-7 liquid-glass-card rounded-3xl border border-white/90 p-3 shadow-md relative">
           <div ref={mapRef} style={{ height: '460px', width: '100%', borderRadius: '18px' }} />
-          {/* GĐ63 — chú giải màu marker (trước đây bản đồ shipper không có) */}
+          {/* GĐ78 — chú giải màu theo chỗ trống, dùng chung với bản đồ khách */}
           <div className="absolute bottom-6 left-6 z-[400] liquid-glass-card border border-white/90 px-3.5 py-2 rounded-2xl text-[11px] font-medium flex flex-wrap items-center gap-x-3 gap-y-1 shadow-lg pointer-events-none max-w-[calc(100%-3rem)]">
-            {SHIPPER_LEGEND.map((item) => (
-              <span key={item.tone} className="flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-full inline-block" style={{ background: TONE_COLOR[item.tone] }} />
+            {CUSTOMER_LEGEND.map((item) => (
+              <span key={item.label} className="flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-full inline-block" style={{ background: item.color }} />
                 <span className="font-semibold text-slate-800">{item.label}</span>
               </span>
             ))}
@@ -747,7 +768,7 @@ export default function ShipperRouteMap({ currentUser }) {
                   <div className="flex items-start gap-2">
                     <span
                       className="shrink-0 w-6 h-6 rounded-full text-white text-[11px] font-bold flex items-center justify-center"
-                      style={{ background: TONE_COLOR[health.tone] || '#64748b' }}
+                      style={{ background: getStopStatus(stop).dotColor }}
                     >
                       {idx + 1}
                     </span>
