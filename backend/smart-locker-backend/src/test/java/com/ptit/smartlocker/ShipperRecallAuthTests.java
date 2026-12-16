@@ -198,6 +198,11 @@ class ShipperRecallAuthTests {
     @Test
     @DisplayName("GĐ41 (9): token HỢP LỆ + đúng shipper → thu hồi thành công, đơn COMPLETED, ngăn EMPTY")
     void tokenHopLeThiThuHoiDuoc() {
+        // GĐ77 — xác nhận tay trên web chỉ còn cho tủ ảo; tủ thật do cảm biến chốt (ShipperRecallSensorTests).
+        Locker tuAo = lockerRepository.findById(LOCKER).orElseThrow();
+        tuAo.setIsVirtual(true);
+        lockerRepository.save(tuAo);
+
         shipperService.recallOverduePackage("ORD-GD41-OVERDUE", TOKEN_OK, "shipper");
 
         assertEquals("COMPLETED", orderRepository.findById("ORD-GD41-OVERDUE").orElseThrow().getStatus(),

@@ -13,6 +13,10 @@ import java.util.List;
 public interface CommandLogRepository extends JpaRepository<CommandLog, String> {
     List<CommandLog> findByLocker_LockerIdOrderBySentAtDesc(String lockerId);
 
+    /** GĐ77 — lệnh mở gần nhất của một ngăn. {@code compartmentId} ở bảng này là {@code comp_index}. */
+    java.util.Optional<CommandLog> findFirstByLocker_LockerIdAndCompartmentIdOrderBySentAtDesc(
+            String lockerId, Integer compartmentId);
+
     /**
      * GĐ7 — lịch sử mở tủ, tuỳ chọn lọc theo tủ, mới nhất trước.
      *

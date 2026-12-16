@@ -87,6 +87,12 @@ public class KioskEventService {
      */
     public static final String DEPOSIT_LEFT_EMPTY = "DEPOSIT_LEFT_EMPTY";
 
+    /** GĐ77 — cảm biến xác nhận hàng quá hạn đã ra khỏi ngăn (đơn chốt {@code COMPLETED}). */
+    public static final String RECALL_SUCCESS = "RECALL_SUCCESS";
+
+    /** GĐ77 — shipper đóng cửa khi thu hồi mà hàng CÒN trong ngăn (đơn giữ {@code OVERDUE}). */
+    public static final String RECALL_LEFT_BEHIND = "RECALL_LEFT_BEHIND";
+
     private final AtomicLong seq = new AtomicLong(0L);
     private final Deque<KioskEvent> events = new ArrayDeque<>(MAX_EVENTS);
 
