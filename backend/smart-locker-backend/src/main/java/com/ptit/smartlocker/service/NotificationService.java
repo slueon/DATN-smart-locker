@@ -49,6 +49,7 @@ public class NotificationService {
     public static final String OVERDUE_ALERT = "OVERDUE_ALERT";
     public static final String RECALLED = "RECALLED";
     public static final String RECALL_SUCCESS = "RECALL_SUCCESS";
+    public static final String RECALL_LEFT_BEHIND = "RECALL_LEFT_BEHIND";
 
     public static final String ROLE_SHIPPER = "SHIPPER";
 
@@ -275,6 +276,16 @@ public class NotificationService {
                             + ". Ngăn tủ đã được giải phóng thành EMPTY sẵn sàng nhận đơn mới!");
         } catch (RuntimeException ex) {
             log.warn("recalled: {}", ex.toString());
+        }
+    }
+
+    /** GĐ77 — đóng cửa thu hồi mà hàng còn trong ngăn ⇒ shipper phụ trách (khách không cần biết). */
+    public void recallLeftBehind(Order order, String message) {
+        try {
+            if (order == null) return;
+            notifyAssignedShipper(order, RECALL_LEFT_BEHIND, "Chưa lấy hàng ra", message);
+        } catch (RuntimeException ex) {
+            log.warn("recallLeftBehind: {}", ex.toString());
         }
     }
 

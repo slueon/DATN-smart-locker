@@ -1806,6 +1806,8 @@ public class MqttService implements MqttCallbackExtended {
                 comp.setCurrentWeight(weight);
             }
             Boolean doorClosed = payload.boolOrNull("door_closed");
+            // GĐ77 — phải đọc TRƯỚC khi ghi đè: thu hồi chỉ chốt khi cửa chuyển từ MỞ sang ĐÓNG.
+            boolean cuaVuaDong = Boolean.TRUE.equals(doorClosed) && Boolean.FALSE.equals(comp.getIsDoorClosed());
             if (doorClosed != null) {
                 comp.setIsDoorClosed(doorClosed);
             }
@@ -1960,6 +1962,16 @@ public class MqttService implements MqttCallbackExtended {
                     break;
                 }
             }
+
+            // GĐ77 — CHỐT PHIÊN THU HỒI KHI CỬA VỪA ĐÓNG (trước đây shipper bấm nút trên web là xong).
+            //
+            // Khác hai luồng trên: đơn giữ `OVERDUE` suốt phiên nên không có trạng thái "đã mở cửa".
+            // Vì vậy phải thấy cửa MỞ → ĐÓNG: tủ có thể gửi `door_closed:1` ngay sau lệnh mở, trước khi
+            // cửa bật ra; chốt theo bản tin đó với kiện quá nhẹ (cân 0) là chốt khi chưa ai lấy hàng.
+            if (cuaVuaDong && shipperService != null) {
+                boolean conHang = (weight != null && weight > 5.0) || Boolean.TRUE.equals(irDetected);
+                shipperService.chotPhienThuHoi(locker.getLockerId(), compIndex, conHang);
+            }
         });
 
         // T6 (review 2026-11) — giữ MAINTENANCE như `handleLockerStatus`. Firmware gửi trạng thái ngăn
@@ -2052,7 +2064,20 @@ public class MqttService implements MqttCallbackExtended {
                     .findByLockerAndStatusWithCompartment(locker.getLockerId(), "PICKUP_OPENED").stream()
                     .anyMatch(o -> o.getCompartment() != null
                             && o.getCompartment().getCompIndex().equals(compIndex));
-            if (!coPhienMoNhan) {
+            if (!coPhienMoNhan && shipperService != null
+                    && shipperService.coPhienThuHoi(locker.getLockerId(), compIndex)) {
+                // GĐ77 — thu hồi dùng chung chế độ `pickup` của tủ nên cũng nhận `pickup_success`. Thường đơn
+                // đã chốt lúc cửa đóng; nhánh này đỡ ca bản tin trạng thái cửa bị mất. `door_closed:0` là
+                // "hàng ra nhưng cửa còn mở" ⇒ chờ cửa đóng.
+                if (Boolean.TRUE.equals(payload.boolOrNull("door_closed"))) {
+                    compartmentRepository.findByLocker_LockerIdAndCompIndex(locker.getLockerId(), compIndex)
+                            .ifPresent(comp -> {
+                                boolean conHang = (comp.getCurrentWeight() != null && comp.getCurrentWeight() > 5.0)
+                                        || Boolean.TRUE.equals(comp.getIrDetected());
+                                shipperService.chotPhienThuHoi(locker.getLockerId(), compIndex, conHang);
+                            });
+                }
+            } else if (!coPhienMoNhan) {
                 log.warn("pickup_success tại tủ {} ngăn {} nhưng KHÔNG có phiên PICKUP_OPENED — bỏ qua, "
                         + "không chốt đơn (có thể là bản tin giả hoặc lệch trạng thái)",
                         locker.getLockerId(), compIndex);
@@ -2073,6 +2098,10 @@ public class MqttService implements MqttCallbackExtended {
                                     && comp.getCompartmentId().equals(ord.getCompartment().getCompartmentId()))
                             .findFirst()
                             .ifPresent(ord -> pickupService.chotPhienLayHang(ord, comp, true)));
+            // GĐ77 — cùng bản tin khi shipper thu hồi mà quên hàng (không có phiên thu hồi thì không làm gì).
+            if (shipperService != null) {
+                shipperService.chotPhienThuHoi(locker.getLockerId(), compIndex, true);
+            }
         }
     }
 

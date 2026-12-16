@@ -86,6 +86,20 @@ export default function ShipperRecallTab({ currentUser, onNavigateToDeposit }) {
   /** GĐ46 — lỗi khi gửi lệnh mở cửa (tủ không nhận / broker chưa kết nối / token hết hiệu lực). */
   const [doorOpenError, setDoorOpenError] = useState(null);
   const [successRecallInfo, setSuccessRecallInfo] = useState(null);
+  // GĐ77 — mã các tủ ảo. Tủ ảo không có cảm biến nên phải xác nhận tay; tủ thật do cảm biến chốt.
+  const [virtualLockerIds, setVirtualLockerIds] = useState(() => new Set());
+
+  useEffect(() => {
+    let cancelled = false;
+    lockerApi.getAll()
+      .then((res) => {
+        if (cancelled) return;
+        const list = res?.data?.data || [];
+        setVirtualLockerIds(new Set(list.filter((l) => l.isVirtual === true).map((l) => l.lockerId)));
+      })
+      .catch(() => { /* Không tải được thì coi là tủ thật: backend vẫn là nơi quyết định. */ });
+    return () => { cancelled = true; };
+  }, []);
 
   // ===== HIỆU ỨNG ÂM THANH WEB AUDIO API =====
   const playSolenoidSound = () => {
@@ -339,6 +353,28 @@ export default function ShipperRecallTab({ currentUser, onNavigateToDeposit }) {
 
   const activeRecallOrder =
     orders.find((o) => o.orderId === selectedRecallOrderId) || filteredOverdue[0] || null;
+  const isVirtualLocker = virtualLockerIds.has(activeRecallOrder?.lockerId);
+
+  /**
+   * Báo thu hồi xong. Giữ banner 3,5 giây RỒI mới nạp lại danh sách: đơn vừa chốt sẽ biến khỏi danh
+   * sách, nạp ngay thì banner mất theo và shipper không kịp thấy kết quả.
+   */
+  const finishRecall = (order) => {
+    store.refreshNotifications();
+    playSuccessChime();
+    setFailsafeMessage(null);
+    setSuccessRecallInfo({
+      orderId: order.orderId,
+      compartmentIndex: order.compartmentIndex,
+      lockerName: order.lockerName,
+    });
+    setRecallPhase('SUCCESS');
+    setTimeout(async () => {
+      await loadOrders();
+      setRecallPhase('IDLE');
+      setSuccessRecallInfo(null);
+    }, 3500);
+  };
 
   /**
    * GĐ44 — POLL SỰ KIỆN KIOSK ĐỂ BIẾT SHIPPER ĐÃ QUÉT QR THÀNH CÔNG.
@@ -382,6 +418,24 @@ export default function ShipperRecallTab({ currentUser, onNavigateToDeposit }) {
         if (!payload) return;
 
         const events = payload.events || [];
+
+        // GĐ77 — kết quả thu hồi do CẢM BIẾN tủ thật chốt (cửa vừa đóng), của đúng đơn đang chọn.
+        const recallResult = [...events].reverse().find((e) => e.orderId === orderId
+          && (e.type === 'RECALL_SUCCESS' || e.type === 'RECALL_LEFT_BEHIND')
+          && !processedKioskSeqRef.current.has(e.seq));
+        if (recallResult) {
+          events.filter((e) => e.type.startsWith('RECALL_'))
+            .forEach((e) => processedKioskSeqRef.current.add(e.seq));
+          if (recallResult.type === 'RECALL_SUCCESS') {
+            finishRecall(activeRecallOrder);
+          } else {
+            store.refreshNotifications();
+            playWarningChime();
+            setFailsafeMessage(recallResult.message);
+            setRecallPhase('FAILSAFE_ERROR');
+          }
+        }
+
         // Chỉ quan tâm sự kiện xác thực của ĐÚNG tủ này (lớp kiểm thứ hai sau backend).
         const verified = [...events].reverse().find((e) => e.type === 'SHIPPER_VERIFIED'
           && (!e.lockerId || e.lockerId === lockerId)
@@ -528,8 +582,9 @@ export default function ShipperRecallTab({ currentUser, onNavigateToDeposit }) {
     setRecallPhase('DOOR_OPEN');
   };
 
-  // BƯỚC 3 & 4: CẢM BIẾN KÉP TỰ ĐỘNG (ZERO-TOUCH)
-  const handleSimulateRetrieveAndClose = () => {
+  // XÁC NHẬN TAY — CHỈ TỦ ẢO (GĐ77). Tủ thật: backend chốt khi cảm biến báo cửa đóng + ngăn trống,
+  // màn này nhận kết quả qua sự kiện Kiosk `RECALL_SUCCESS` / `RECALL_LEFT_BEHIND`.
+  const handleConfirmVirtualRecall = () => {
     if (!activeRecallOrder) return;
 
     setRecallPhase('PROCESSING');
@@ -560,44 +615,8 @@ export default function ShipperRecallTab({ currentUser, onNavigateToDeposit }) {
       // do BACKEND ghi trong `recallOverduePackage` ⇒ khách ở máy khác cũng nhận. Trước đây hai
       // thông báo này lưu vào localStorage của CHÍNH trình duyệt shipper nên khách không bao giờ thấy.
       // Ở đây chỉ nhắc chuông tải lại ngay; popup thành công bên dưới GIỮ nguyên.
-      store.refreshNotifications();
-
-      playSuccessChime();
-      setSuccessRecallInfo({
-        orderId: activeRecallOrder.orderId,
-        compartmentIndex: activeRecallOrder.compartmentIndex,
-        lockerName: activeRecallOrder.lockerName,
-      });
-      setRecallPhase('SUCCESS');
-      loadOrders();
-
-      setTimeout(() => {
-        setRecallPhase('IDLE');
-        setSuccessRecallInfo(null);
-      }, 3500);
+      finishRecall(activeRecallOrder);
     }, 1200);
-  };
-
-  // Tình huống an toàn (Fail-safe): Quên lấy hàng mà đã đóng sập cửa
-  const handleSimulateForgetPackageAndClose = () => {
-    if (!activeRecallOrder) return;
-
-    // Mô phỏng: hàng vẫn còn trong ngăn → khối lượng giữ nguyên số cân THẬT đã đọc được
-    // (trước đây là `0.85` bịa). Nếu chưa đọc được cảm biến thì 0 — khi đó fail-safe sẽ
-    // không kích hoạt, đúng hơn là kích hoạt dựa trên số bịa.
-    const currentWeight = sensorWeightKg != null ? sensorWeightKg : 0;
-    setDoorSensorState('CLOSED');
-    setLoadcellWeight(currentWeight);
-    setRecallPhase('PROCESSING');
-
-    setTimeout(() => {
-      playWarningChime();
-      setDoorSensorState('OPEN');
-      setRecallPhase('FAILSAFE_ERROR');
-      setFailsafeMessage(
-        `Hàng vẫn còn trong ngăn #${activeRecallOrder.compartmentIndex}. Cửa đã mở lại, hãy lấy hàng ra.`
-      );
-    }, 1000);
   };
 
   return (
@@ -1001,19 +1020,39 @@ export default function ShipperRecallTab({ currentUser, onNavigateToDeposit }) {
                   <div className="space-y-3">
                     <div className="p-3.5 bg-amber-50/90 backdrop-blur-md rounded-2xl border border-amber-200 text-xs text-amber-900 font-medium flex items-center gap-2.5">
                       <DoorOpen className="w-4 h-4 text-amber-600 shrink-0" />
-                      <span>Lấy hàng ra rồi đóng cửa.</span>
+                      <span>
+                        {isVirtualLocker
+                          ? 'Lấy hàng ra rồi đóng cửa.'
+                          : 'Lấy hàng ra rồi đóng cửa. Tủ sẽ tự xác nhận.'}
+                      </span>
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <button
-                        onClick={handleSimulateRetrieveAndClose}
-                        className="ios-btn bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white font-bold py-3.5 px-4 rounded-2xl text-xs transition shadow-lg shadow-emerald-500/25 flex items-center justify-center gap-2 cursor-pointer border border-emerald-400/30"
-                      >
-                        <Check className="w-4 h-4" />
-                        <span>Đã lấy hàng & đóng cửa</span>
-                      </button>
-
+                      {isVirtualLocker ? (
+                        <button
+                          onClick={handleConfirmVirtualRecall}
+                          className="ios-btn bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white font-bold py-3.5 px-4 rounded-2xl text-xs transition shadow-lg shadow-emerald-500/25 flex items-center justify-center gap-2 cursor-pointer border border-emerald-400/30"
+                        >
+                          <Check className="w-4 h-4" />
+                          <span>Đã lấy hàng & đóng cửa</span>
+                        </button>
+                      ) : (
+                        <button
+                          onClick={handleOneTouchUnlockSolenoid}
+                          disabled={openingDoor}
+                          className="ios-btn bg-white hover:bg-rose-50 disabled:opacity-60 disabled:cursor-not-allowed text-rose-700 font-bold py-3.5 px-4 rounded-2xl text-xs transition flex items-center justify-center gap-2 cursor-pointer border border-rose-300"
+                        >
+                          <Unlock className="w-4 h-4" />
+                          <span>{openingDoor ? 'Đang mở cửa…' : 'Mở lại cửa'}</span>
+                        </button>
+                      )}
                     </div>
+                    {doorOpenError && (
+                      <div className="flex items-start gap-2 p-2.5 rounded-xl bg-rose-50 border border-rose-300 text-[11px] font-semibold text-rose-800">
+                        <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                        <span>{doorOpenError}</span>
+                      </div>
+                    )}
                   </div>
                 )}
 

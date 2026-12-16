@@ -49,6 +49,10 @@ public class ShipperService {
     @Lazy
     private NotificationService notificationService;
 
+    /** GĐ77 — tra lệnh mở gần nhất của ngăn để biết ngăn có đang trong phiên thu hồi không. */
+    @Autowired(required = false)
+    private CommandLogRepository commandLogRepository;
+
     public ShipperService(
             ShipperIdentityTokenRepository tokenRepository,
             OrderRepository orderRepository,
@@ -1297,6 +1301,10 @@ public class ShipperService {
      *   <li>token thuộc <b>shipper khác</b> người đang đăng nhập → <b>403</b>.</li>
      * </ol>
      *
+     * <p><b>GĐ77 — CHỈ còn dùng cho TỦ ẢO</b> (không có cảm biến nên phải xác nhận tay). Tủ thật do
+     * cảm biến chốt ở {@link #chotPhienThuHoi}: đo thật 01–02/12, 2/3 lần thu hồi bị chốt bằng nút này
+     * trong lúc cửa còn mở, tức shipper quên hàng thì đơn vẫn {@code COMPLETED}.
+     *
      * @param orderId        đơn cần thu hồi
      * @param dynamicToken   mã QR shipper (bắt buộc, lấy từ {@code /api/shipper/token/generate})
      * @param currentUsername <b>lấy từ {@code Principal} của phiên đăng nhập</b> — TUYỆT ĐỐI không
@@ -1306,6 +1314,91 @@ public class ShipperService {
     public void recallOverduePackage(String orderId, String dynamicToken, String currentUsername) {
         Order order = xacThucVaTimDonThuHoi(orderId, dynamicToken, currentUsername, false);
 
+        if (order.getLocker() != null && !Boolean.TRUE.equals(order.getLocker().getIsVirtual())) {
+            throw new com.ptit.smartlocker.exception.BusinessException(
+                    "Tủ tự xác nhận khi ngăn đã trống và cửa đã đóng. Hãy lấy hàng ra rồi đóng cửa.");
+        }
+        hoanTatThuHoi(order);
+    }
+
+    /**
+     * GĐ77 — ngăn có đang trong PHIÊN THU HỒI không: lệnh mở GẦN NHẤT của ngăn là
+     * {@code SHIPPER_RECALL} và đơn của lệnh đó vẫn {@code OVERDUE} ở đúng ngăn này.
+     *
+     * <p>Dùng "lệnh gần nhất" thay vì thêm cột/trạng thái: đơn giữ {@code OVERDUE} tới khi hàng ra thật,
+     * khởi động lại backend không mất phiên, và admin mở khẩn cấp sau đó thì phiên tự hết hiệu lực
+     * (mở khẩn cấp không được chốt đơn).
+     */
+    @Transactional(readOnly = true)
+    public boolean coPhienThuHoi(String lockerId, Integer compIndex) {
+        return maDonDangThuHoi(lockerId, compIndex)
+                .flatMap(orderRepository::findByOrderId)
+                .filter(o -> laDonQuaHanTaiNgan(o, lockerId, compIndex))
+                .isPresent();
+    }
+
+    /** {@code command_logs.compartment_id} lưu SỐ THỨ TỰ ngăn ({@code comp_index}), không phải khoá ngăn. */
+    private java.util.Optional<String> maDonDangThuHoi(String lockerId, Integer compIndex) {
+        if (commandLogRepository == null || lockerId == null || compIndex == null) {
+            return java.util.Optional.empty();
+        }
+        return commandLogRepository
+                .findFirstByLocker_LockerIdAndCompartmentIdOrderBySentAtDesc(lockerId, compIndex)
+                .filter(c -> "SHIPPER_RECALL".equals(c.getTriggeredBy()))
+                .map(com.ptit.smartlocker.entity.CommandLog::getOrderId);
+    }
+
+    private static boolean laDonQuaHanTaiNgan(Order order, String lockerId, Integer compIndex) {
+        return "OVERDUE".equalsIgnoreCase(order.getStatus())
+                && order.getLocker() != null && lockerId.equals(order.getLocker().getLockerId())
+                && order.getCompartment() != null && compIndex.equals(order.getCompartment().getCompIndex());
+    }
+
+    /**
+     * GĐ77 — CHỐT PHIÊN THU HỒI THEO CẢM BIẾN. Gọi từ {@code MqttService} khi cửa ngăn vừa ĐÓNG.
+     *
+     * <ul>
+     *   <li>Ngăn trống → đơn {@code COMPLETED}, ngăn {@code EMPTY}, báo khách + shipper.</li>
+     *   <li>Còn hàng → đơn GIỮ {@code OVERDUE}, ngăn giữ nguyên, báo shipper mở lại lấy hàng.</li>
+     * </ul>
+     *
+     * @return {@code true} nếu đã chốt thu hồi xong
+     */
+    @Transactional
+    public boolean chotPhienThuHoi(String lockerId, Integer compIndex, boolean conHang) {
+        // Khoá dòng đơn rồi mới kiểm trạng thái: bản tin cửa đóng và `pickup_success` đến sát nhau.
+        Order order = maDonDangThuHoi(lockerId, compIndex)
+                .flatMap(orderRepository::findByIdForUpdate)
+                .filter(o -> laDonQuaHanTaiNgan(o, lockerId, compIndex))
+                .orElse(null);
+        if (order == null) {
+            return false;
+        }
+
+        if (conHang) {
+            String message = "Hàng vẫn còn trong ngăn #" + compIndex + ". Hãy mở lại cửa và lấy hàng ra.";
+            if (kioskEventService != null) {
+                kioskEventService.record(lockerId, KioskEventService.RECALL_LEFT_BEHIND,
+                        order.getOrderId(), order.getTrackingCode(), compIndex, null, message);
+            }
+            if (notificationService != null) {
+                notificationService.recallLeftBehind(order, message);
+            }
+            return false;
+        }
+
+        hoanTatThuHoi(order);
+        if (kioskEventService != null) {
+            kioskEventService.record(lockerId, KioskEventService.RECALL_SUCCESS,
+                    order.getOrderId(), order.getTrackingCode(), compIndex, null,
+                    "Thu hồi thành công, ngăn #" + compIndex + " đã trống.");
+        }
+        return true;
+    }
+
+    /** Phần chốt nghiệp vụ dùng chung cho tủ thật (cảm biến) và tủ ảo (xác nhận tay). */
+    private void hoanTatThuHoi(Order order) {
+        String orderId = order.getOrderId();
         order.setStatus("COMPLETED");
         orderRepository.save(order);
 
