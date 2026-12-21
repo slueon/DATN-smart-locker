@@ -1,7 +1,7 @@
 // Centralized Interactive Store for Smart Locker Demo
 // Đồng bộ dữ liệu giữa các vai trò (Khách hàng, Shipper, Quản trị viên)
 
-import { notificationApi } from './api';
+import { notificationApi, lockerApi } from './api';
 
 const ORDERS_KEY = 'smart_locker_orders_data';
 const NOTIFS_KEY = 'smart_locker_notifications_data';
@@ -700,8 +700,19 @@ export const store = {
   // W5 — chỉ cập nhật trạng thái `doorOpen` khi server XÁC NHẬN lệnh thành công.
   // Trước đây hàm này bắn lệnh rồi set `doorOpen: true` ngay, không chờ kết quả:
   // backend trả 401/403 thì admin vẫn thấy cửa mở trong khi cửa đóng — nguy hiểm hơn báo lỗi.
+  //
+  // Gọi `POST /lockers/{id}/compartments/{i}/unlock` (LockerService.forceUnlockCompartment) như bản
+  // đồ GIS: lệnh xuống tủ mang chế độ `emergency` và lịch sử ghi `EMERGENCY_OVERRIDE`. Trước đây
+  // đi qua `/mqtt/command` với nhãn `ADMIN_FORCE_UNLOCK` ⇒ tủ nhận `pickup` như khách nhận hàng.
   forceUnlockCompartment: async (lockerId, compIndex) => {
-    const ok = await store.triggerMqttCommand(lockerId, compIndex, 'OPEN_DOOR', 'ADMIN_FORCE_UNLOCK');
+    let ok = false;
+    try {
+      const res = await lockerApi.forceUnlock(lockerId, compIndex);
+      ok = res?.data?.success !== false;
+    } catch (err) {
+      console.warn('forceUnlockCompartment thất bại:', err?.response?.status || err?.message);
+      ok = false;
+    }
 
     if (!ok) {
       // KHÔNG set doorOpen. Trả false để màn hình hiện cảnh báo cho admin.

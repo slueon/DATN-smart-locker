@@ -117,7 +117,7 @@ Firmware subscribe các topic dưới đây theo QoS 1. Payload gửi xuống l�
 | `ptit/{id}/verified/order` | `1` / `0` | Kết quả tra lịch đặt trước cho QR đơn: `1` backend tiếp tục gửi lệnh mở ngăn đã đặt; `0` TFT hiển thị các ngăn khả dụng để shipper chọn. |
 | `ptit/{id}/verified/customer` | số nguyên `-1`, `0` hoặc `n` | Kết quả tra số điện thoại: `-1` không tồn tại; `0` không có đơn; số dương `n` là số đơn tìm được. |
 | `ptit/{id}/verified/qr_otp/failed` | `-1` | QR/OTP nhận hàng không hợp lệ; TFT hiện thông báo sai mã. Giao diện hiện tại điều hướng về màn hình nhập OTP. |
-| `ptit/{id}/locker/open` | `<index>,<mode>` ví dụ `0,deposit` hoặc `1,pickup` | Mở ngăn. `index` bắt đầu từ 0; `mode` là `deposit` khi gửi hàng hoặc `pickup` khi nhận hàng. Tủ bắt đầu theo dõi giao dịch để gửi event cảm biến. |
+| `ptit/{id}/locker/open` | `<index>,<mode>` ví dụ `0,deposit` hoặc `1,reclaim` | Mở ngăn. `index` bắt đầu từ 0; `mode` là `deposit` khi gửi hàng, `pickup` khi khách nhận hàng, `reclaim` khi shipper thu hồi hàng quá hạn, `emergency` khi admin mở khẩn cấp. Tủ bắt đầu theo dõi giao dịch để gửi event cảm biến. |
 | `ptit/{id}/maintenance/locker` | `1` / `0` | Bật/tắt bảo trì toàn tủ. Khi bật, tủ khóa luồng thao tác thường và hiện màn hình bảo trì. Nên publish retained để khôi phục trạng thái sau reconnect. |
 | `ptit/{id}/maintenance/compartment` | `<index>,<state>` ví dụ `0,1` hoặc `1,0` | Bật/tắt bảo trì một ngăn. Index bắt đầu từ 0; state `1` là bảo trì, `0` là hoạt động. Nên publish retained. |
 | `ptit/{id}/state/compartment/N` | `{"locker_id":"Tu_1","has_item":1,"door_closed":1,"weight":120.5}` | **Ảnh chụp trạng thái ngăn do backend phát (retained)** để dashboard/MQTTX đọc — dùng cho giám sát, **không phải hợp đồng uplink**. Firmware không publish lên topic này và không cần subscribe. Trước GĐ50 backend phát nhầm lên `ptit/compartment/N/status` (topic uplink của tủ) nên tự nghe lại chính mình ⇒ cân giả 850 g và nhịp tim giả sau mỗi lần restart. |
@@ -135,7 +135,8 @@ Firmware subscribe các topic dưới đây theo QoS 1. Payload gửi xuống l�
 - Ngăn đã đặt trước: sau `verified/order = 1`, backend xác định ngăn đã đặt và gửi `locker/open` với mode `deposit`.
 - Không có đặt trước: sau `verified/order = 0`, shipper chọn ngăn trên TFT. Firmware **tự mở ngăn ngay** rồi publish `locker/select_compartment` cùng QR đơn cho backend lưu. Backend không cần gửi thêm `locker/open` cho lựa chọn này.
 - Nhận hàng: sau khi backend xác minh đúng, backend gửi `locker/open` với mode `pickup`.
-- Thu hồi hàng quá hạn: cũng dùng mode `pickup`. Khi cửa chuyển từ mở sang đóng, backend đọc cân và hồng ngoại trong `compartment/N/status`: ngăn trống thì chốt thu hồi, còn hàng thì giữ đơn quá hạn và báo shipper. `pickup_success` (`door_closed:1`) và `item_uncollected` là tín hiệu dự phòng.
+- Thu hồi hàng quá hạn: mode `reclaim`. Shipper lấy hàng, đóng cửa rồi bấm "Đã lấy hàng & đóng cửa" trên web. Lúc đó backend đọc `compartment/N/status` gần nhất: cửa đã đóng và ngăn trống (cân ≤ 5 g, hồng ngoại không thấy vật) thì chốt thu hồi; không đạt thì đơn giữ quá hạn và shipper làm lại từ bước quét QR. Sự kiện `pickup_success` / `item_uncollected` không tự chốt thu hồi.
+- Admin mở khẩn cấp: mode `emergency`. Đây là mở để sửa chữa hoặc kiểm tra, không phải giao dịch: backend không chốt đơn nào theo lần mở này.
 - Không gửi `locker/open` retained; đây là lệnh tức thời, không nên được phát lại khi client reconnect.
 
 ## 5. Cách theo dõi và thử bằng MQTTX

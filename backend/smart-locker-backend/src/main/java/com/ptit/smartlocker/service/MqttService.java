@@ -717,7 +717,8 @@ public class MqttService implements MqttCallbackExtended {
 
     /**
      * Phát lệnh mở khoá Solenoid xuống ĐÚNG tủ của đơn.
-     * Kiểu mới: {@code {base}/{dev}/locker/open} payload {@code <idx 0-based>,<deposit|pickup>}.
+     * Kiểu mới: {@code {base}/{dev}/locker/open} payload {@code <idx 0-based>,<chế độ>}, chế độ xem
+     * {@link #cheDoLenh}.
      * Kiểu cũ (chỉ khi {@code mqtt.downlink.legacy=true}): {@code {base}/locker/open}.
      */
     public boolean publishCommand(String lockerId, int compIndex, String action, String triggeredBy, String orderId) {
@@ -750,9 +751,7 @@ public class MqttService implements MqttCallbackExtended {
 
             // CSDL 1-based → firmware 0-based.
             int espIdx = compIndex > 0 ? compIndex - 1 : compIndex;
-            String upperTrigger = triggeredBy != null ? triggeredBy.toUpperCase(Locale.ROOT) : "";
-            String espMode = upperTrigger.contains("DEPOSIT") ? "deposit" : "pickup";
-            String rawCommand = espIdx + "," + espMode;
+            String rawCommand = espIdx + "," + cheDoLenh(triggeredBy);
 
             String dev = deviceIdOf(lockerId);
             String downlink = topic(dev, "locker", "open");
@@ -769,6 +768,25 @@ public class MqttService implements MqttCallbackExtended {
             log.error("Lỗi khi phát lệnh MQTT mở khóa tới tủ {}: {}", lockerId, e.getMessage(), e);
             return false;
         }
+    }
+
+    /**
+     * GĐ79 — chế độ gửi kèm lệnh mở ngăn, để tủ biết đang ở luồng nào:
+     * <ul>
+     *   <li>{@code deposit} — shipper nạp hàng ({@code SHIPPER_DEPOSIT}).</li>
+     *   <li>{@code reclaim} — shipper thu hồi hàng quá hạn ({@code SHIPPER_RECALL}). Trước GĐ79 dùng
+     *       chung {@code pickup} nên tủ không phân biệt được với khách nhận hàng.</li>
+     *   <li>{@code emergency} — admin mở khẩn cấp ({@code EMERGENCY_OVERRIDE}): mở để sửa chữa/kiểm
+     *       tra, không phải giao dịch nên tủ không được báo kết quả nhận hàng.</li>
+     *   <li>{@code pickup} — khách nhận hàng ({@code CUSTOMER_PICKUP}) và mọi nguồn khác.</li>
+     * </ul>
+     */
+    static String cheDoLenh(String triggeredBy) {
+        String nguon = triggeredBy != null ? triggeredBy.toUpperCase(Locale.ROOT) : "";
+        if (nguon.contains("DEPOSIT")) return "deposit";
+        if ("SHIPPER_RECALL".equals(nguon)) return "reclaim";
+        if ("EMERGENCY_OVERRIDE".equals(nguon)) return "emergency";
+        return "pickup";
     }
 
     /** Phát {@code 1|0} xuống đúng thiết bị; kèm bản phẳng cũ nếu bật legacy. */
@@ -1806,8 +1824,6 @@ public class MqttService implements MqttCallbackExtended {
                 comp.setCurrentWeight(weight);
             }
             Boolean doorClosed = payload.boolOrNull("door_closed");
-            // GĐ77 — phải đọc TRƯỚC khi ghi đè: thu hồi chỉ chốt khi cửa chuyển từ MỞ sang ĐÓNG.
-            boolean cuaVuaDong = Boolean.TRUE.equals(doorClosed) && Boolean.FALSE.equals(comp.getIsDoorClosed());
             if (doorClosed != null) {
                 comp.setIsDoorClosed(doorClosed);
             }
@@ -1962,16 +1978,6 @@ public class MqttService implements MqttCallbackExtended {
                     break;
                 }
             }
-
-            // GĐ77 — CHỐT PHIÊN THU HỒI KHI CỬA VỪA ĐÓNG (trước đây shipper bấm nút trên web là xong).
-            //
-            // Khác hai luồng trên: đơn giữ `OVERDUE` suốt phiên nên không có trạng thái "đã mở cửa".
-            // Vì vậy phải thấy cửa MỞ → ĐÓNG: tủ có thể gửi `door_closed:1` ngay sau lệnh mở, trước khi
-            // cửa bật ra; chốt theo bản tin đó với kiện quá nhẹ (cân 0) là chốt khi chưa ai lấy hàng.
-            if (cuaVuaDong && shipperService != null) {
-                boolean conHang = (weight != null && weight > 5.0) || Boolean.TRUE.equals(irDetected);
-                shipperService.chotPhienThuHoi(locker.getLockerId(), compIndex, conHang);
-            }
         });
 
         // T6 (review 2026-11) — giữ MAINTENANCE như `handleLockerStatus`. Firmware gửi trạng thái ngăn
@@ -2064,20 +2070,7 @@ public class MqttService implements MqttCallbackExtended {
                     .findByLockerAndStatusWithCompartment(locker.getLockerId(), "PICKUP_OPENED").stream()
                     .anyMatch(o -> o.getCompartment() != null
                             && o.getCompartment().getCompIndex().equals(compIndex));
-            if (!coPhienMoNhan && shipperService != null
-                    && shipperService.coPhienThuHoi(locker.getLockerId(), compIndex)) {
-                // GĐ77 — thu hồi dùng chung chế độ `pickup` của tủ nên cũng nhận `pickup_success`. Thường đơn
-                // đã chốt lúc cửa đóng; nhánh này đỡ ca bản tin trạng thái cửa bị mất. `door_closed:0` là
-                // "hàng ra nhưng cửa còn mở" ⇒ chờ cửa đóng.
-                if (Boolean.TRUE.equals(payload.boolOrNull("door_closed"))) {
-                    compartmentRepository.findByLocker_LockerIdAndCompIndex(locker.getLockerId(), compIndex)
-                            .ifPresent(comp -> {
-                                boolean conHang = (comp.getCurrentWeight() != null && comp.getCurrentWeight() > 5.0)
-                                        || Boolean.TRUE.equals(comp.getIrDetected());
-                                shipperService.chotPhienThuHoi(locker.getLockerId(), compIndex, conHang);
-                            });
-                }
-            } else if (!coPhienMoNhan) {
+            if (!coPhienMoNhan) {
                 log.warn("pickup_success tại tủ {} ngăn {} nhưng KHÔNG có phiên PICKUP_OPENED — bỏ qua, "
                         + "không chốt đơn (có thể là bản tin giả hoặc lệch trạng thái)",
                         locker.getLockerId(), compIndex);
@@ -2098,10 +2091,6 @@ public class MqttService implements MqttCallbackExtended {
                                     && comp.getCompartmentId().equals(ord.getCompartment().getCompartmentId()))
                             .findFirst()
                             .ifPresent(ord -> pickupService.chotPhienLayHang(ord, comp, true)));
-            // GĐ77 — cùng bản tin khi shipper thu hồi mà quên hàng (không có phiên thu hồi thì không làm gì).
-            if (shipperService != null) {
-                shipperService.chotPhienThuHoi(locker.getLockerId(), compIndex, true);
-            }
         }
     }
 
