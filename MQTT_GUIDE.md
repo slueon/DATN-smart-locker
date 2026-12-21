@@ -135,7 +135,8 @@ Firmware subscribe các topic dưới đây theo QoS 1. Payload gửi xuống l�
 - Ngăn đã đặt trước: sau `verified/order = 1`, backend xác định ngăn đã đặt và gửi `locker/open` với mode `deposit`.
 - Không có đặt trước: sau `verified/order = 0`, shipper chọn ngăn trên TFT. Firmware **tự mở ngăn ngay** rồi publish `locker/select_compartment` cùng QR đơn cho backend lưu. Backend không cần gửi thêm `locker/open` cho lựa chọn này.
 - Nhận hàng: sau khi backend xác minh đúng, backend gửi `locker/open` với mode `pickup`.
-- Thu hồi hàng quá hạn: cũng dùng mode `pickup`. Khi cửa chuyển từ mở sang đóng, backend đọc cân và hồng ngoại trong `compartment/N/status`: ngăn trống thì chốt thu hồi, còn hàng thì giữ đơn quá hạn và báo shipper. `pickup_success` (`door_closed:1`) và `item_uncollected` là tín hiệu dự phòng.
+- Thu hồi hàng quá hạn: mode `reclaim`. Shipper lấy hàng, đóng cửa rồi bấm "Đã lấy hàng & đóng cửa" trên web. Lúc đó backend đọc `compartment/N/status` gần nhất: cửa đã đóng và ngăn trống (cân ≤ 5 g, hồng ngoại không thấy vật) thì chốt thu hồi; không đạt thì đơn giữ quá hạn và shipper làm lại từ bước quét QR. Sự kiện `pickup_success` / `item_uncollected` không tự chốt thu hồi.
+- Admin mở khẩn cấp: mode `emergency`. Đây là mở để sửa chữa hoặc kiểm tra, không phải giao dịch: backend không chốt đơn nào theo lần mở này.
 - Không gửi `locker/open` retained; đây là lệnh tức thời, không nên được phát lại khi client reconnect.
 
 ## 5. Cách theo dõi và thử bằng MQTTX

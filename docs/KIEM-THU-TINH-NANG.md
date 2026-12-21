@@ -67,7 +67,7 @@
 | F-34 | Mã QR định danh shipper trong tab thu hồi | `:1065` |
 | F-35 | Thanh 4 bước thu hồi | `:826` |
 | F-36 | Nút "Mở ngăn" **chỉ hiện sau khi xác thực** (`/shipper/recall-overdue/open`) | `:948-974` |
-| F-37 | Tủ thật: cửa đóng + ngăn trống → tự chốt thu hồi, giải phóng ngăn; còn hàng → giữ quá hạn, báo shipper. Tủ ảo: bấm "Đã lấy hàng & đóng cửa" (`/shipper/recall-overdue`) | `:911` |
+| F-37 | Bấm "Đã lấy hàng & đóng cửa" (`/shipper/recall-overdue`). Tủ thật: cửa đóng + ngăn trống → chốt thu hồi, giải phóng ngăn; không đạt → giữ quá hạn, quay về bước quét QR. Tủ ảo: chốt ngay | `:911` |
 | F-38 | Trạng thái rỗng "Không còn đơn quá hạn" | `:777` |
 
 ### E. SHIPPER — lộ trình `ShipperRouteMap.jsx`
