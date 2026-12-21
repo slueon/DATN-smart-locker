@@ -165,6 +165,23 @@ class EmergencyUnlockGuardTests {
         assertEquals(logTruoc + 1, commandLogRepository.count(), "Vẫn đúng 1 lệnh mở.");
     }
 
+    @Test
+    @DisplayName("Ngăn đang BẢO TRÌ → mở khẩn cấp chỉ mở cửa, ngăn giữ OUT_OF_SERVICE")
+    void nganBaoTriThiGiuOutOfService() {
+        ngan(2, "OUT_OF_SERVICE");
+        long logTruoc = commandLogRepository.count();
+
+        Compartment sau = lockerService.forceUnlockCompartment(LOCKER, 2);
+
+        assertEquals("OUT_OF_SERVICE", sau.getStatus(),
+                "Mở khẩn cấp không được kéo ngăn ra khỏi bảo trì — nếu thành EMPTY, ngăn sẽ được cấp "
+                        + "cho đơn mới trong khi firmware vẫn khoá bảo trì.");
+        assertEquals("OUT_OF_SERVICE",
+                compartmentRepository.findByLocker_LockerIdAndCompIndex(LOCKER, 2).orElseThrow().getStatus());
+        assertEquals(logTruoc + 1, commandLogRepository.count(), "Vẫn phải phát đúng 1 lệnh mở cửa.");
+        ngan(2, "EMPTY");
+    }
+
     // ─────────────────────────────────────────────────────────────
     // (3) KHÔNG GHI CÂN/CỬA (điều cấm #2)
     // ─────────────────────────────────────────────────────────────

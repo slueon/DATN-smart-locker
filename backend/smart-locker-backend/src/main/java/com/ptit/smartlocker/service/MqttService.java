@@ -717,7 +717,8 @@ public class MqttService implements MqttCallbackExtended {
 
     /**
      * Phát lệnh mở khoá Solenoid xuống ĐÚNG tủ của đơn.
-     * Kiểu mới: {@code {base}/{dev}/locker/open} payload {@code <idx 0-based>,<deposit|pickup>}.
+     * Kiểu mới: {@code {base}/{dev}/locker/open} payload {@code <idx 0-based>,<chế độ>}, chế độ xem
+     * {@link #cheDoLenh}.
      * Kiểu cũ (chỉ khi {@code mqtt.downlink.legacy=true}): {@code {base}/locker/open}.
      */
     public boolean publishCommand(String lockerId, int compIndex, String action, String triggeredBy, String orderId) {
@@ -750,9 +751,7 @@ public class MqttService implements MqttCallbackExtended {
 
             // CSDL 1-based → firmware 0-based.
             int espIdx = compIndex > 0 ? compIndex - 1 : compIndex;
-            String upperTrigger = triggeredBy != null ? triggeredBy.toUpperCase(Locale.ROOT) : "";
-            String espMode = upperTrigger.contains("DEPOSIT") ? "deposit" : "pickup";
-            String rawCommand = espIdx + "," + espMode;
+            String rawCommand = espIdx + "," + cheDoLenh(triggeredBy);
 
             String dev = deviceIdOf(lockerId);
             String downlink = topic(dev, "locker", "open");
@@ -769,6 +768,25 @@ public class MqttService implements MqttCallbackExtended {
             log.error("Lỗi khi phát lệnh MQTT mở khóa tới tủ {}: {}", lockerId, e.getMessage(), e);
             return false;
         }
+    }
+
+    /**
+     * GĐ79 — chế độ gửi kèm lệnh mở ngăn, để tủ biết đang ở luồng nào:
+     * <ul>
+     *   <li>{@code deposit} — shipper nạp hàng ({@code SHIPPER_DEPOSIT}).</li>
+     *   <li>{@code reclaim} — shipper thu hồi hàng quá hạn ({@code SHIPPER_RECALL}). Trước GĐ79 dùng
+     *       chung {@code pickup} nên tủ không phân biệt được với khách nhận hàng.</li>
+     *   <li>{@code emergency} — admin mở khẩn cấp ({@code EMERGENCY_OVERRIDE}): mở để sửa chữa/kiểm
+     *       tra, không phải giao dịch nên tủ không được báo kết quả nhận hàng.</li>
+     *   <li>{@code pickup} — khách nhận hàng ({@code CUSTOMER_PICKUP}) và mọi nguồn khác.</li>
+     * </ul>
+     */
+    static String cheDoLenh(String triggeredBy) {
+        String nguon = triggeredBy != null ? triggeredBy.toUpperCase(Locale.ROOT) : "";
+        if (nguon.contains("DEPOSIT")) return "deposit";
+        if ("SHIPPER_RECALL".equals(nguon)) return "reclaim";
+        if ("EMERGENCY_OVERRIDE".equals(nguon)) return "emergency";
+        return "pickup";
     }
 
     /** Phát {@code 1|0} xuống đúng thiết bị; kèm bản phẳng cũ nếu bật legacy. */

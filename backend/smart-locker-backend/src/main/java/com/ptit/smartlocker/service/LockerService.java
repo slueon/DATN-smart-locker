@@ -174,6 +174,12 @@ public class LockerService {
             log.info("Admin mở khoá khẩn cấp ngăn #{} tủ {} — CỬA ĐƯỢC MỞ nhưng ngăn GIỮ NGUYÊN trạng thái '{}' "
                             + "vì còn {} đơn đang giữ ngăn: {}",
                     compIndex, lockerId, comp.getStatus(), donDangGiu.size(), donDangGiu);
+        } else if ("OUT_OF_SERVICE".equalsIgnoreCase(comp.getStatus())) {
+            // Ngăn đang BẢO TRÌ ⇒ chỉ mở cửa để sửa/kiểm tra, KHÔNG thoát bảo trì. Đặt EMPTY ở đây
+            // làm ngăn bị cấp cho đơn mới trong khi firmware vẫn giữ cờ bảo trì.
+            saved = comp;
+            log.info("Admin mở khoá khẩn cấp ngăn #{} tủ {} đang bảo trì — cửa được mở, ngăn giữ OUT_OF_SERVICE",
+                    compIndex, lockerId);
         } else {
             comp.setStatus("EMPTY");
             saved = compartmentRepository.save(comp);

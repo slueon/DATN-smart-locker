@@ -28,7 +28,7 @@ Broker không kiểm danh tính người kết nối. Bất kỳ ai trên Intern
 
 **Tác động**
 - Ai biết tên topic đều **publish được lệnh mở tủ**. Đây là đường mở tủ từ xa không cần
-  đăng nhập: `ptit/{dev}/locker/open` với payload `<index>,deposit|pickup`.
+  đăng nhập: `ptit/{dev}/locker/open` với payload `<index>,deposit|pickup|reclaim|emergency`.
 - Đọc được dữ liệu nghiệp vụ phát lên broker: trạng thái ngăn, trọng lượng, sự kiện nạp/nhận,
   token QR định danh shipper (**từ GĐ15 token này KHÔNG có hạn — xem mục 6**).
 - Kẻ tấn công có thể giả mạo bản tin `ptit/{dev}/compartment/N/status|event` để đẩy sai
