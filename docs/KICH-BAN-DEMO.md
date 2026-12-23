@@ -189,8 +189,9 @@ Kiểm bằng lệnh nếu bị hỏi:
 > "Quét mã đơn chỉ mở tủ khi hội đủ **4 điều kiện**: đơn `PENDING`, có ngăn, **`shipper_reserved_at`
 > ≠ NULL** (đã đặt trước), và đơn thuộc **đúng tủ đang nhận bản tin**. Cộng thêm phiên shipper đã
 > xác thực **tại đúng tủ đó** (mã QR shipper **không có hạn** — không còn điều kiện thời gian).
-> Thiếu bất kỳ điều kiện nào → hệ thống phát `verified/order = 0` và **không mở** — nghĩa là lỗi sẽ
-> lộ ra ngay, không im lặng."
+> Đơn hợp lệ nhưng chưa đặt trước → phát `verified/order = 0`, màn hình tủ cho chọn ngăn trống (ngăn
+> đã giữ cho đơn khác không chọn được). Các trường hợp còn lại → phát `-1` và **không mở** — nghĩa là
+> lỗi sẽ lộ ra ngay, không im lặng."
 
 ---
 

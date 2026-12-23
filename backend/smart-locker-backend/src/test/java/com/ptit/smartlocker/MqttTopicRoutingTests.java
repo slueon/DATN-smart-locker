@@ -5,15 +5,19 @@ import com.ptit.smartlocker.entity.*;
 import com.ptit.smartlocker.repository.*;
 import com.ptit.smartlocker.service.KioskEventService;
 import com.ptit.smartlocker.service.MqttService;
+import com.ptit.smartlocker.service.ShipperService;
 import org.eclipse.paho.client.mqttv3.MqttMessage;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
@@ -27,6 +31,8 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 /**
@@ -56,6 +62,8 @@ class MqttTopicRoutingTests {
     @Autowired private DeviceEventRepository deviceEventRepository;
     @Autowired private ShipperIdentityTokenRepository tokenRepository;
     @Autowired private KioskEventService kioskEventService;
+    @Autowired private ShipperService shipperService;
+    @Autowired private UserRepository userRepository;
     @Autowired private com.ptit.smartlocker.repository.PickupCredentialRepository credentialRepository;
 
     /**
@@ -326,7 +334,7 @@ class MqttTopicRoutingTests {
     // ─────────────────────────────────────────────────────────────
 
     @Test
-    @DisplayName("Đơn ĐÃ đặt trước nhưng CHƯA có phiên shipper: không mở tủ, phát verified/order=0")
+    @DisplayName("Đơn ĐÃ đặt trước nhưng CHƯA có phiên shipper: không mở tủ, phát verified/order=-1")
     void donDaDatTruocKhongCoPhienShipperThiKhongMo() {
         taoDonDaDatTruoc("ORD-TEST-AUTH-NO", "TRACK-AUTH-NO", 1);
         // KHÔNG tạo ShipperIdentityToken nào → findActiveVerifiedTokensForLocker trả rỗng.
@@ -344,10 +352,12 @@ class MqttTopicRoutingTests {
         Order sau = orderRepository.findById("ORD-TEST-AUTH-NO").orElseThrow();
         assertEquals("PENDING", sau.getStatus(), "Đơn không được đổi trạng thái");
 
-        // (3) Phải phát THẬT verified/order = 0 (R3) — im lặng thì TFT treo chờ.
+        // (3) Phải phát THẬT -1 (R3) — im lặng thì TFT treo chờ, còn 0 thì TFT cho chọn ngăn trống.
         List<String> payloads = cacPayloadVerifiedOrder();
-        assertTrue(payloads.contains("0"),
-                "Thiếu phiên shipper phải phát verified/order=0, thực tế: " + payloads);
+        assertTrue(payloads.contains("-1"),
+                "Thiếu phiên shipper phải phát verified/order=-1, thực tế: " + payloads);
+        assertFalse(payloads.contains("0"),
+                "Không được phát verified/order=0 (TFT sẽ cho mở ngăn trống), thực tế: " + payloads);
         assertFalse(payloads.contains("1"),
                 "Không được phát verified/order=1 khi chưa có phiên shipper, thực tế: " + payloads);
     }
@@ -394,6 +404,78 @@ class MqttTopicRoutingTests {
         List<String> payloads = cacPayloadVerifiedOrder();
         assertFalse(payloads.contains("1"),
                 "Không được phát verified/order=1 khi phiên thuộc tủ khác, thực tế: " + payloads);
+    }
+
+    @Test
+    @DisplayName("Quét đơn khác khi ngăn 2 đã đặt trước: báo tủ ngăn 2 đang giữ TRƯỚC verified/order=0")
+    void quetDonKhacThiBaoTuNganDangGiu() {
+        taoDonDaDatTruoc("ORD-GIU-A", "TRACK-GIU-A", 2);
+        taoDonCoMaVanDon("ORD-GIU-B", "TRACK-GIU-B", null);
+        taoPhienShipper("SHIP-GIU", locker.getLockerId());
+        clearInvocations(mqttServiceSpy);
+
+        publish("ptit/qr/order", "{\"locker_id\":\"Tu_1\",\"qr\":\"TRACK-GIU-B\"}");
+
+        InOrder thuTu = inOrder(mqttServiceSpy);
+        thuTu.verify(mqttServiceSpy).publishRawMessage("ptit/Tu_1/reserved/compartment", "1,1", 1);
+        thuTu.verify(mqttServiceSpy).publishRawMessage("ptit/Tu_1/verified/order", "0", 1);
+        verify(mqttServiceSpy).publishRawMessage("ptit/Tu_1/reserved/compartment", "0,0", 1);
+    }
+
+    @Test
+    @DisplayName("Huỷ đặt trước rồi quét lại: báo tủ ngăn đã nhả")
+    void nhaNganRoiQuetLaiThiBaoTuNganTrong() {
+        Order a = taoDonDaDatTruoc("ORD-NHA-A", "TRACK-NHA-A", 2);
+        a.setAssignedShipper(userRepository.save(User.builder().username("nha_ngan_shipper").password("x")
+                .fullName("Shipper Nhả Ngăn").phone("0990330009").role("SHIPPER").build()));
+        orderRepository.save(a);
+        shipperService.cancelReserve(a.getOrderId(), "nha_ngan_shipper");
+        taoDonCoMaVanDon("ORD-NHA-B", "TRACK-NHA-B", null);
+        taoPhienShipper("SHIP-NHA", locker.getLockerId());
+        clearInvocations(mqttServiceSpy);
+
+        publish("ptit/qr/order", "{\"locker_id\":\"Tu_1\",\"qr\":\"TRACK-NHA-B\"}");
+
+        verify(mqttServiceSpy).publishRawMessage("ptit/Tu_1/reserved/compartment", "1,0", 1);
+    }
+
+    @Test
+    @DisplayName("Mã không tồn tại dù ĐÃ có phiên shipper: phát -1, không phát 0")
+    void maKhongTonTaiThiPhatAmMot() {
+        taoPhienShipper("SHIP-MA-SAI", locker.getLockerId());
+        clearInvocations(mqttServiceSpy);
+
+        publish("ptit/qr/order", "{\"locker_id\":\"Tu_1\",\"qr\":\"MA-KHONG-CO-THAT\"}");
+
+        List<String> payloads = cacPayloadVerifiedOrder();
+        assertTrue(payloads.contains("-1"), "Mã sai phải phát -1, thực tế: " + payloads);
+        assertFalse(payloads.contains("0"), "Phát 0 thì TFT cho mở ngăn trống, thực tế: " + payloads);
+    }
+
+    @Test
+    @DisplayName("Đặt trước xong: chỉ báo tủ SAU khi commit")
+    void datTruocBaoTuSauCommit() {
+        taoDonPending("ORD-BAO-TU", null);
+        Compartment c = compartmentRepository
+                .findByLocker_LockerIdAndCompIndex(locker.getLockerId(), 2).orElseThrow();
+        c.setStatus("EMPTY");
+        compartmentRepository.save(c);
+        clearInvocations(mqttServiceSpy);
+
+        shipperService.reserveCompartment("ORD-BAO-TU", null, 2, 1);
+        verify(mqttServiceSpy, never()).publishRawMessage("ptit/Tu_1/reserved/compartment", "1,1", 1);
+
+        TransactionSynchronizationManager.getSynchronizations()
+                .forEach(TransactionSynchronization::afterCommit);
+        verify(mqttServiceSpy).publishRawMessage("ptit/Tu_1/reserved/compartment", "1,1", 1);
+    }
+
+    @Test
+    @DisplayName("Nghe lại reserved/compartment của chính mình: bỏ qua")
+    void ngheLaiReservedThiBoQua() {
+        long truoc = demDeviceEvent();
+        publish("ptit/Tu_1/reserved/compartment", "1,1");
+        assertEquals(truoc, demDeviceEvent());
     }
 
     // ─────────────────────────────────────────────────────────────

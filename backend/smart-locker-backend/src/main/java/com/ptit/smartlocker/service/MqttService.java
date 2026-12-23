@@ -581,7 +581,7 @@ public class MqttService implements MqttCallbackExtended {
             return true;
         }
 
-        return second.equals("verified") || second.equals("maintenance");
+        return second.equals("verified") || second.equals("maintenance") || second.equals("reserved");
     }
 
     // ─────────────────────────── payload: JSON hoặc thuần ───────────────────────────
@@ -708,7 +708,7 @@ public class MqttService implements MqttCallbackExtended {
         String s = segment.toLowerCase(Locale.ROOT);
         return s.equals("qr") || s.equals("receive") || s.equals("rec") || s.equals("locker")
                 || s.equals("status") || s.equals("compartment") || s.equals("session")
-                || s.equals("verified") || s.equals("maintenance") || s.equals("backend")
+                || s.equals("verified") || s.equals("maintenance") || s.equals("reserved") || s.equals("backend")
                 || s.equals("qr_shipper") || s.equals("qr_shiper") || s.equals("qr_send")
                 || s.equals("qr_rec") || s.equals("cancel");
     }
@@ -789,7 +789,34 @@ public class MqttService implements MqttCallbackExtended {
         return "pickup";
     }
 
-    /** Phát {@code 1|0} xuống đúng thiết bị; kèm bản phẳng cũ nếu bật legacy. */
+    /** {@code verified/order}: đơn không được nạp ở tủ này — TFT báo lỗi, KHÔNG hiện ngăn trống. */
+    private static final String ORDER_KHONG_HOP_LE = "-1";
+
+    /**
+     * Báo cho tủ mọi ngăn đang được giữ cho đơn KHÁC {@code orderId}.
+     *
+     * <p>Tủ tự mở ngăn shipper chọn trên TFT rồi mới báo backend, nên nếu không biết trước ngăn nào
+     * đã đặt trước thì nó mở luôn ngăn đó. Dùng cùng điều kiện với {@link #handleSelectCompartment}.
+     */
+    private void publishNganDangGiu(String lockerId, String orderId) {
+        for (Compartment c : compartmentRepository.findByLocker_LockerId(lockerId)) {
+            publishTrangThaiGiuNgan(lockerId, c.getCompIndex(),
+                    orderRepository.countOtherActiveOrdersForCompartment(
+                            c.getCompartmentId(), orderId, Order.HOLDING_COMPARTMENT_STATUSES) > 0);
+        }
+    }
+
+    /**
+     * Phát {@code {base}/{dev}/reserved/compartment} = {@code <idx 0-based>,<1|0>}.
+     *
+     * <p>Không retained: tủ nhận lại trạng thái đầy đủ ngay trước mỗi {@code verified/order=0}.
+     */
+    public void publishTrangThaiGiuNgan(String lockerId, int compIndex, boolean dangGiu) {
+        publishRawMessage(topic(deviceIdOf(lockerId), "reserved", "compartment"),
+                (compIndex - 1) + "," + (dangGiu ? "1" : "0"), 1);
+    }
+
+    /** Phát kết quả xác minh xuống đúng thiết bị; kèm bản phẳng cũ nếu bật legacy. */
     private void publishVerified(String lockerId, String channel, String value) {
         String dev = deviceIdOf(lockerId);
         publishRawMessage(topic(dev, "verified", channel), value, 1);
@@ -1351,8 +1378,9 @@ public class MqttService implements MqttCallbackExtended {
      * cho ngày mai có {@code compartment_id=NULL} nên nếu bắt buộc RESERVED sẽ không bao giờ
      * đi qua được nhánh này.
      *
-     * <p><b>R3:</b> {@code 0} phải PHÁT THẬT trên {@code {base}/{dev}/verified/order}, không được
-     * im lặng — im lặng thì TFT treo chờ mãi.
+     * <p><b>R3:</b> luôn PHÁT THẬT kết quả trên {@code {base}/{dev}/verified/order}, không được
+     * im lặng — im lặng thì TFT treo chờ mãi. {@code 0} = đơn hợp lệ nhưng chưa đặt trước (TFT hiện
+     * ngăn trống để chọn); {@code -1} = đơn không được nạp ở đây (TFT báo mã không hợp lệ).
      */
     private void handleOrderScan(String topic, String rel, Payload payload, String payloadStr) {
         Locker fromTopic = resolveLocker(deviceIdFromTopicOrPayload(rel, payload), rel, payloadStr);
@@ -1367,7 +1395,7 @@ public class MqttService implements MqttCallbackExtended {
         }
         if (qr == null || qr.isBlank()) {
             log.warn("Bản tin quét mã đơn rỗng trên topic [{}]", rel);
-            publishVerified(lockerIdOfMessage, "order", "0");
+            publishVerified(lockerIdOfMessage, "order", ORDER_KHONG_HOP_LE);
             return;
         }
         String scanned = qr.trim();
@@ -1418,6 +1446,8 @@ public class MqttService implements MqttCallbackExtended {
                 kioskEventService.record(lockerIdOfMessage, KioskEventService.ORDER_VALID,
                         o.getOrderId(), scanned, null, Boolean.FALSE,
                         "Chọn ngăn trên màn hình tủ");
+                // PHẢI phát trước verified/order=0: tủ dựng danh sách ngăn ngay khi nhận 0.
+                publishNganDangGiu(lockerIdOfMessage, o.getOrderId());
                 publishVerified(lockerIdOfMessage, "order", "0");
                 log.info("✅ Quét mã '{}' → đơn {} hợp lệ tại tủ {} (chưa đặt trước) — "
                         + "phát verified/order=0 để TFT hiện ngăn trống",
@@ -1449,8 +1479,9 @@ public class MqttService implements MqttCallbackExtended {
             log.warn("Quét mã đơn '{}' tại tủ {} → TỪ CHỐI: {}", scanned, lockerIdOfMessage, reason);
             kioskEventService.record(lockerIdOfMessage, KioskEventService.ORDER_INVALID,
                     optOrder.map(Order::getOrderId).orElse(null), scanned, null, null, reason);
-            // R3: phát 0 THẬT, không im lặng.
-            publishVerified(lockerIdOfMessage, "order", "0");
+            // R3: phát kết quả THẬT, không im lặng. -1 chứ không phải 0: 0 làm TFT hiện ngăn trống và
+            // firmware tự mở ngăn được chọn, tức mã bất kỳ cũng mở được tủ.
+            publishVerified(lockerIdOfMessage, "order", ORDER_KHONG_HOP_LE);
             return;
         }
 
@@ -1467,7 +1498,7 @@ public class MqttService implements MqttCallbackExtended {
             log.warn("Quét mã '{}' → TỪ CHỐI: {}", scanned, reason);
             kioskEventService.record(lockerIdOfMessage, KioskEventService.ORDER_INVALID,
                     order.getOrderId(), scanned, comp.getCompIndex(), Boolean.TRUE, reason);
-            publishVerified(lockerIdOfMessage, "order", "0");
+            publishVerified(lockerIdOfMessage, "order", ORDER_KHONG_HOP_LE);
             return;
         }
 

@@ -8,6 +8,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -907,6 +909,8 @@ public class ShipperService {
         order.setReserveExpiresAt(reservedAt.plusHours(reserveHours));
         orderRepository.save(order);
 
+        baoTuGiuNganSauCommit(lockerId, target.getCompIndex());
+
         // KHÔNG đụng available_slots (R2).
 
         DeviceEvent event = DeviceEvent.builder()
@@ -942,6 +946,22 @@ public class ShipperService {
                 .createdAt(order.getCreatedAt())
                 .trackingCode(finalTracking)
                 .build();
+    }
+
+    /**
+     * Báo tủ ngăn vừa được đặt trước, phòng khi TFT đang mở màn hình chọn ngăn. Chỉ phát sau khi
+     * commit: rollback mà đã phát thì tủ chặn nhầm một ngăn đang trống.
+     */
+    private void baoTuGiuNganSauCommit(String lockerId, int compIndex) {
+        if (mqttService == null) {
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                mqttService.publishTrangThaiGiuNgan(lockerId, compIndex, true);
+            }
+        });
     }
 
     /**
