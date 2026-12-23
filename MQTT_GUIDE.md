@@ -114,7 +114,8 @@ Firmware subscribe các topic dưới đây theo QoS 1. Payload gửi xuống l�
 | Topic | Payload | Ý nghĩa và phản ứng của tủ |
 |---|---|---|
 | `ptit/{id}/verified/shipper` | `1` / `0` | Kết quả xác minh shipper: `1` mở màn hình chọn phương thức gửi; `0` báo QR shipper không hợp lệ. |
-| `ptit/{id}/verified/order` | `1` / `0` | Kết quả tra lịch đặt trước cho QR đơn: `1` backend tiếp tục gửi lệnh mở ngăn đã đặt; `0` TFT hiển thị các ngăn khả dụng để shipper chọn. |
+| `ptit/{id}/verified/order` | `1` / `0` / `-1` | Kết quả tra lịch đặt trước cho QR đơn: `1` backend tiếp tục gửi lệnh mở ngăn đã đặt; `0` TFT hiển thị các ngăn khả dụng để shipper chọn; `-1` đơn không được nạp ở tủ này (mã sai, sai tủ, sai trạng thái hoặc chưa xác minh shipper), TFT báo "Ma don khong hop le" và không cho chọn ngăn. |
+| `ptit/{id}/reserved/compartment` | `<index>,<state>` ví dụ `1,1` hoặc `1,0` | Ngăn đang được giữ cho đơn khác (`1`) hay không (`0`). Index bắt đầu từ 0. Backend gửi cho mọi ngăn ngay trước `verified/order = 0`, và gửi `1` ngay sau khi có ngăn được đặt trước. TFT hiện "DA DAT TRUOC" và không cho chọn ngăn đó; lệnh `locker/open` vẫn mở được. **Không** publish retained. |
 | `ptit/{id}/verified/customer` | số nguyên `-1`, `0` hoặc `n` | Kết quả tra số điện thoại: `-1` không tồn tại; `0` không có đơn; số dương `n` là số đơn tìm được. |
 | `ptit/{id}/verified/qr_otp/failed` | `-1` | QR/OTP nhận hàng không hợp lệ; TFT hiện thông báo sai mã. Giao diện hiện tại điều hướng về màn hình nhập OTP. |
 | `ptit/{id}/locker/open` | `<index>,<mode>` ví dụ `0,deposit` hoặc `1,reclaim` | Mở ngăn. `index` bắt đầu từ 0; `mode` là `deposit` khi gửi hàng, `pickup` khi khách nhận hàng, `reclaim` khi shipper thu hồi hàng quá hạn, `emergency` khi admin mở khẩn cấp. Tủ bắt đầu theo dõi giao dịch để gửi event cảm biến. |
@@ -158,6 +159,9 @@ Trong MQTTX, chọn **Plaintext**, nhập topic đầy đủ và payload tương
 |---|---|---|
 | Hiển thị các ngăn khả dụng | `ptit/Tu_1/verified/order` | `0` |
 | Báo QR đơn đã đặt trước | `ptit/Tu_1/verified/order` | `1` |
+| Báo QR đơn không hợp lệ | `ptit/Tu_1/verified/order` | `-1` |
+| Báo ngăn 2 đã đặt trước | `ptit/Tu_1/reserved/compartment` | `1,1` |
+| Báo ngăn 2 không còn giữ | `ptit/Tu_1/reserved/compartment` | `1,0` |
 | Mô phỏng shipper đã xác minh | `ptit/Tu_1/verified/shipper` | `1` |
 | Bật bảo trì tủ | `ptit/Tu_1/maintenance/locker` | `1` |
 | Tắt bảo trì tủ | `ptit/Tu_1/maintenance/locker` | `0` |
@@ -175,7 +179,7 @@ Với trạng thái bảo trì, bật **Retain** để firmware nhận lại tr�
 3. Khi xác minh thành công, shipper chọn quét QR đơn. Firmware publish request `locker/scan_order_qr/request`, sau đó publish mã lên `qr/order`.
 4. Backend tra đơn và publish kết quả lên `verified/order`.
 5. Nếu kết quả là `1`, backend gửi `locker/open` cho ngăn đã đặt với mode `deposit`.
-6. Nếu kết quả là `0`, TFT hiển thị các ngăn trống khả dụng. Shipper chọn ngăn; firmware mở ngăn ngay và publish `locker/select_compartment` gồm mã đơn và ngăn được chọn.
+6. Nếu kết quả là `0`, TFT hiển thị các ngăn trống khả dụng. Shipper chọn ngăn; firmware mở ngăn ngay và publish `locker/select_compartment` gồm mã đơn và ngăn được chọn. Ngăn đang giữ cho đơn khác không chọn được. Nếu kết quả là `-1`, TFT báo mã đơn không hợp lệ.
 7. Shipper đặt hàng, đóng cửa. Firmware kiểm tra cửa/loadcell và publish `deposit_success` hoặc `deposit_cancelled`.
 
 ### Khách nhận hàng
@@ -194,6 +198,7 @@ Với trạng thái bảo trì, bật **Retain** để firmware nhận lại tr�
 ptit/{id}/maintenance/locker
 ptit/{id}/maintenance/compartment
 ptit/{id}/verified/shipper
+ptit/{id}/reserved/compartment
 ptit/{id}/verified/order
 ptit/{id}/verified/customer
 ptit/{id}/locker/open
@@ -207,7 +212,7 @@ Các topic này nhận lệnh/kết quả từ backend. Những topic QR, nhận
 - **Không thấy bản tin:** kiểm tra thiết bị và MQTTX cùng broker/port, TLS đang bật. Topic uplink là topic **chung** (`ptit/qr/order`, `ptit/compartment/N/status`…), nên subscribe `ptit/#` để thấy hết; subscribe kiểu `ptit/{id}/...` chỉ thấy downlink.
 - **Tủ không nhận kết quả backend:** kiểm tra topic downlink có đúng Locker ID, đúng chữ hoa/thường, và payload là chuỗi thuần như `0`, `1`, `-1`, `0,deposit`.
 - **Backend không thấy QR/OTP:** kiểm tra subscription của backend; payload JSON đã có `locker_id`.
-- **TFT báo không có ngăn trống:** ngăn có thể đang chứa hàng, cửa đang mở, ngăn bảo trì, hoặc loadcell bị lỗi.
+- **TFT báo không có ngăn trống:** ngăn có thể đang chứa hàng, đã đặt trước cho đơn khác, cửa đang mở, ngăn bảo trì, hoặc loadcell bị lỗi.
 - **Topic cũ vẫn hiện trong MQTTX:** xóa subscription cũ như `ptit/QR_send`, `ptit/rec/otp`; chúng không thuộc hợp đồng topic hiện tại.
 
 ## 9. Ghi chú tương thích backend

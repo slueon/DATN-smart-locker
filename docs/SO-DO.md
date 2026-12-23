@@ -119,10 +119,11 @@ sequenceDiagram
     S->>T: Quét mã vận đơn
     T->>B: publish ptit/qr/order
     BE->>DB: tra đơn — PENDING nhưng shipper_reserved_at = NULL
-    Note right of BE: KHÔNG đủ điều kiện ⇒ phát 0 THẬT<br/>(im lặng thì TFT treo chờ)
+    Note right of BE: đơn hợp lệ nhưng chưa đặt trước ⇒ phát 0 THẬT<br/>(im lặng thì TFT treo chờ)<br/>đơn không hợp lệ ⇒ phát -1
+    BE->>B: publish ptit/{dev}/reserved/compartment = "<idx>,<1|0>" cho từng ngăn
     BE->>B: publish ptit/{dev}/verified/order = 0
     B->>T: nhận 0
-    T->>S: TFT hiện danh sách ngăn trống
+    T->>S: TFT hiện danh sách ngăn trống<br/>(ngăn đã đặt trước không chọn được)
     S->>T: Chọn ngăn trên màn hình cảm ứng
     Note over T: firmware TỰ open_lock()<br/>mở bằng phần cứng, không cần backend
     T->>B: publish ptit/locker/select_compartment {locker_id, compartment:0-based, qr}
@@ -137,9 +138,9 @@ sequenceDiagram
 >
 > **Cái giá:** hệ thống có **hai** đường mở tủ khác nhau, nên bề mặt tấn công rộng hơn (nhánh B không cần xác thực shipper ở phía backend — firmware tự quyết). Đây là lý do `handleSelectCompartment` **bỏ hẳn** `publishCommand`: backend không được phát lệnh mở từ gói tin này, nếu không thì ai publish được `select_compartment` là mở được tủ.
 
-**Ghi chú thiết kế — vì sao `verified/order = 0` phải phát thật:**
+**Ghi chú thiết kế — vì sao `verified/order` luôn phải phát thật:**
 
-> TFT là máy trạng thái hữu hạn: sau khi quét mã đơn, nó **chờ** một trong hai giá trị `1` hoặc `0` trên `ptit/{dev}/verified/order`. Nếu backend "im lặng" khi đơn không đủ điều kiện (thay vì phát `0`), TFT **treo vô hạn** ở màn hình chờ. Người dùng thấy tủ "đơ". Vì vậy mọi nhánh từ chối đều phải phát `0`.
+> TFT là máy trạng thái hữu hạn: sau khi quét mã đơn, nó **chờ** một trong ba giá trị `1`, `0` hoặc `-1` trên `ptit/{dev}/verified/order`. Nếu backend "im lặng" khi đơn không đủ điều kiện (thay vì phát `-1`), TFT **treo vô hạn** ở màn hình chờ. Người dùng thấy tủ "đơ". Vì vậy mọi nhánh từ chối đều phải phát `-1`. Không dùng `0` để từ chối: `0` làm TFT cho chọn và tự mở ngăn trống.
 
 ---
 
