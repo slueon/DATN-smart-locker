@@ -26,6 +26,14 @@ public interface CompartmentRepository extends JpaRepository<Compartment, Intege
     );
 
     /**
+     * Khoá mọi ngăn của tủ khi đổi trạng thái bảo trì. Bản tin bảo trì mang trạng thái CẢ HAI ngăn:
+     * hai admin khoá hai ngăn cùng lúc mà không khoá dòng thì bản tin sau ghi đè mất ngăn trước.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT c FROM Compartment c WHERE c.locker.lockerId = :lockerId ORDER BY c.compIndex ASC")
+    List<Compartment> findWithLockByLockerId(@Param("lockerId") String lockerId);
+
+    /**
      * Khóa dòng bi quan (Pessimistic Write Lock - SELECT ... FOR UPDATE)
      * Ngăn chặn nhiều giao dịch cùng tranh chấp một ngăn tủ EMPTY
      */

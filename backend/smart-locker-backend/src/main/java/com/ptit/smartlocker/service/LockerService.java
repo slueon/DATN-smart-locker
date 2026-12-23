@@ -209,8 +209,8 @@ public class LockerService {
      * treo vĩnh viễn: không nạp được (ngăn không EMPTY) mà cũng không ai biết vì sao.
      *
      * <p><b>Publish MQTT:</b> {@code ptit/{dev}/maintenance/compartment} payload
-     * {@code "<compIndex-1>,<1|0>"} với <b>{@code retain=true}</b>. Chỉ số phải trừ 1 vì DB dùng
-     * 1-based còn firmware dùng 0-based (giống {@code publishCommand}).
+     * mang trạng thái CẢ HAI ngăn với <b>{@code retain=true}</b>, xem
+     * {@link MqttService#publishBaoTriNgan}.
      *
      * <p><b>Vì sao retain bắt buộc:</b> nếu không giữ lại bản tin, tủ mất điện rồi bật lại sẽ
      * KHÔNG nhận được lệnh khoá cũ ⇒ tự thoát bảo trì trong khi DB vẫn ghi đang bảo trì. Đó là
@@ -222,7 +222,10 @@ public class LockerService {
         Locker locker = lockerRepository.findById(lockerId)
                 .orElseThrow(() -> new com.ptit.smartlocker.exception.ResourceNotFoundException(
                         "Không tìm thấy tủ với mã: " + lockerId));
-        Compartment comp = compartmentRepository.findByLocker_LockerIdAndCompIndex(lockerId, compIndex)
+        List<Compartment> cacNgan = compartmentRepository.findWithLockByLockerId(lockerId);
+        Compartment comp = cacNgan.stream()
+                .filter(c -> c.getCompIndex().equals(compIndex))
+                .findFirst()
                 .orElseThrow(() -> new com.ptit.smartlocker.exception.ResourceNotFoundException(
                         "Không tìm thấy ngăn " + compIndex + " của tủ " + lockerId));
 
@@ -273,7 +276,7 @@ public class LockerService {
                 .byUsername(byUsername != null ? byUsername : "unknown")
                 .build());
 
-        publishMaintenanceCompartment(lockerId, compIndex, lock);
+        if (mqttService != null) mqttService.publishBaoTriNgan(lockerId, cacNgan);
 
         log.info("Admin {} {} bảo trì ngăn #{} của tủ {} (lý do: {})",
                 byUsername, lock ? "KHOÁ" : "MỞ KHOÁ", compIndex, lockerId, reasonCode);
@@ -327,7 +330,7 @@ public class LockerService {
                 .byUsername(byUsername != null ? byUsername : "unknown")
                 .build());
 
-        publishMaintenanceLocker(lockerId, lock);
+        if (mqttService != null) mqttService.publishBaoTriTu(lockerId, lock);
 
         log.info("Admin {} {} bảo trì toàn tủ {} (lý do: {})",
                 byUsername, lock ? "KHOÁ" : "MỞ KHOÁ", lockerId, reasonCode);
@@ -377,41 +380,6 @@ public class LockerService {
                         .createdAt(m.getCreatedAt())
                         .build())
                 .toList();
-    }
-
-    /**
-     * Publish trạng thái bảo trì của MỘT NGĂN xuống đúng thiết bị.
-     *
-     * <p>{@code compIndex - 1}: DB 1-based, firmware 0-based. Sai chỗ này là khoá nhầm ngăn.
-     * {@code retain=true}: xem lý do ở {@link #setCompartmentMaintenance}.
-     */
-    private void publishMaintenanceCompartment(String lockerId, Integer compIndex, boolean lock) {
-        if (mqttService == null) return;
-        try {
-            String dev = mqttService.resolveDeviceId(lockerId);
-            String topic = mqttService.buildTopic(dev, "maintenance", "compartment");
-            String payload = (compIndex - 1) + "," + (lock ? "1" : "0");
-            mqttService.publishRawMessage(topic, payload, 1, true);
-            log.info("Đã publish bảo trì ngăn: [{}] = {} (retain=true)", topic, payload);
-        } catch (Exception e) {
-            // Lỗi publish KHÔNG được làm rollback trạng thái DB: DB là nguồn sự thật, admin thấy
-            // trạng thái đã đổi; lần reconnect sau retained sẽ bù. Ghi log để còn truy vết.
-            log.error("Không publish được bảo trì ngăn {} của tủ {}: {}", compIndex, lockerId, e.getMessage());
-        }
-    }
-
-    /** Publish trạng thái bảo trì TOÀN TỦ, {@code retain=true}. */
-    private void publishMaintenanceLocker(String lockerId, boolean lock) {
-        if (mqttService == null) return;
-        try {
-            String dev = mqttService.resolveDeviceId(lockerId);
-            String topic = mqttService.buildTopic(dev, "maintenance", "locker");
-            String payload = lock ? "1" : "0";
-            mqttService.publishRawMessage(topic, payload, 1, true);
-            log.info("Đã publish bảo trì toàn tủ: [{}] = {} (retain=true)", topic, payload);
-        } catch (Exception e) {
-            log.error("Không publish được bảo trì toàn tủ {}: {}", lockerId, e.getMessage());
-        }
     }
 
     /**
