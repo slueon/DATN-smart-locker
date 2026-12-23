@@ -13,6 +13,10 @@ import {
   Shield, AlertCircle, ChevronRight, XCircle, Plus
 } from 'lucide-react';
 
+// Ngắn hơn hạn 3 phút của tủ (RECLAIM_IDLE_TIMEOUT_MS trong firmware) để web không gửi lệnh mở
+// khi tủ đã thoát phiên: tủ sẽ bỏ qua lệnh đó mà không báo lại.
+const RECALL_SESSION_KEEP_MS = 150 * 1000;
+
 export default function ShipperRecallTab({ currentUser, onNavigateToDeposit }) {
   const [orders, setOrders] = useState([]);
   const [allLockers, setAllLockers] = useState([]);
@@ -65,6 +69,9 @@ export default function ShipperRecallTab({ currentUser, onNavigateToDeposit }) {
    */
   const kioskSeqRef = useRef(null);
   const processedKioskSeqRef = useRef(new Set());
+  // Vừa thu hồi xong một kiện: tủ còn giữ phiên shipper nên kiện kế tiếp CÙNG tủ không phải quét lại.
+  const recallSessionRef = useRef({ lockerId: null, until: 0 });
+  const doorLastOpenAtRef = useRef(null); // tủ đếm hạn phiên từ lúc đóng cửa, không phải lúc bấm xác nhận
 
   // ===== BƯỚC 2 -> 4: QUY TRÌNH THU HỒI 1 CHẠM & CẢM BIẾN TỰ ĐỘNG =====
   const [recallPhase, setRecallPhase] = useState('IDLE'); // 'IDLE' | 'DOOR_OPEN' | 'PROCESSING' | 'SUCCESS'
@@ -345,6 +352,10 @@ export default function ShipperRecallTab({ currentUser, onNavigateToDeposit }) {
    * sách, nạp ngay thì banner mất theo và shipper không kịp thấy kết quả.
    */
   const finishRecall = (order) => {
+    recallSessionRef.current = {
+      lockerId: order.lockerId,
+      until: (doorLastOpenAtRef.current ?? Date.now()) + RECALL_SESSION_KEEP_MS,
+    };
     store.refreshNotifications();
     playSuccessChime();
     setFailsafeMessage(null);
@@ -385,8 +396,12 @@ export default function ShipperRecallTab({ currentUser, onNavigateToDeposit }) {
     const orderId = activeRecallOrder?.orderId;
     if (!lockerId || !orderId) return undefined;
 
-    // Đổi đơn đang chọn ⇒ mở phiên mới: chưa xác thực, quên mốc cũ của tủ trước.
-    setShipperVerified(false);
+    // Đổi đơn đang chọn ⇒ mở phiên mới: chưa xác thực, quên mốc cũ của tủ trước. Ngoại lệ: vừa thu
+    // hồi xong một kiện ở chính tủ này thì giữ xác thực đến khi tủ sắp hết phiên.
+    const session = recallSessionRef.current;
+    const keepMs = session.lockerId === lockerId ? session.until - Date.now() : 0;
+    setShipperVerified(keepMs > 0);
+    const sessionTimer = keepMs > 0 ? setTimeout(() => setShipperVerified(false), keepMs) : null;
     setVerifyRejectedReason(null);
     kioskSeqRef.current = null;
     processedKioskSeqRef.current = new Set();
@@ -413,6 +428,7 @@ export default function ShipperRecallTab({ currentUser, onNavigateToDeposit }) {
           && !processedKioskSeqRef.current.has(e.seq));
 
         if (verified) {
+          clearTimeout(sessionTimer); // quét lại = phiên mới, không tắt theo hạn cũ
           events.forEach((e) => processedKioskSeqRef.current.add(e.seq));
           setShipperVerified(true);
           setVerifyRejectedReason(null);
@@ -440,6 +456,7 @@ export default function ShipperRecallTab({ currentUser, onNavigateToDeposit }) {
     return () => {
       cancelled = true;
       clearInterval(timer);
+      clearTimeout(sessionTimer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeRecallOrder?.lockerId, activeRecallOrder?.orderId]);
@@ -453,6 +470,7 @@ export default function ShipperRecallTab({ currentUser, onNavigateToDeposit }) {
       return undefined;
     }
     setDoorSensorState('CLOSED');
+    doorLastOpenAtRef.current = null;
     setRecallPhase('IDLE');
     setFailsafeMessage(null);
     // GĐ46 — lỗi mở cửa của đơn TRƯỚC không được hiện sang đơn mới.
@@ -490,6 +508,7 @@ export default function ShipperRecallTab({ currentUser, onNavigateToDeposit }) {
         if (comp?.isDoorClosed === true) {
           setDoorSensorState('CLOSED');
         } else if (comp?.isDoorClosed === false) {
+          doorLastOpenAtRef.current = Date.now();
           setDoorSensorState('OPEN');
         }
       } catch {
@@ -571,6 +590,7 @@ export default function ShipperRecallTab({ currentUser, onNavigateToDeposit }) {
         playWarningChime();
         setFailsafeMessage(e?.response?.data?.message || 'Chưa thu hồi được.');
         // Quay về bước đầu của thu hồi: phải quét lại mã QR shipper mới hiện nút mở cửa.
+        recallSessionRef.current = { lockerId: null, until: 0 };
         setShipperVerified(false);
         setVerifyRejectedReason(null);
         setRecallPhase('IDLE');
