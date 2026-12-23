@@ -105,7 +105,11 @@ public class LockerDataSeeder implements CommandLineRunner {
                 // lỗi im lặng, không ai phát hiện cho tới khi khách đặt được đơn vào tủ đang sửa.
                 //
                 // Bảo trì là quyết định của con người, seeder dữ liệu mẫu không được xoá nó.
-                if (!"MAINTENANCE".equalsIgnoreCase(locker.getConnectionStatus())) {
+                //
+                // Tủ thật đang OFFLINE cũng giữ nguyên: chỉ bản tin của chính tủ mới đưa nó về ONLINE.
+                boolean tuThatDangTat = !s.isVirtual()
+                        && "OFFLINE".equalsIgnoreCase(locker.getConnectionStatus());
+                if (!"MAINTENANCE".equalsIgnoreCase(locker.getConnectionStatus()) && !tuThatDangTat) {
                     locker.setConnectionStatus(s.status());
                 }
                 locker.setTotalCompartments(2);

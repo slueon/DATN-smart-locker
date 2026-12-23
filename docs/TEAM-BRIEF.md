@@ -63,7 +63,7 @@ Tài khoản mẫu: `admin/admin123` · `shipper/shipper123` · `khachhang/12345
 ## 4. Bẫy đã gây lỗi thật (đọc kỹ)
 
 1. **Trọng lượng**: MQTT và DB dùng **gram**; `LockerCabinetVisualizer` hiểu **kg** → chia 1000 tại chỗ truyền vào.
-2. **Online/offline**: không tin cột `connectionStatus`. Tủ thật suy từ `lastHeartbeat` (<5 phút xanh, 5–60 vàng, >60 đỏ); tủ ảo luôn online.
+2. **Online/offline**: không tin `connectionStatus = ONLINE` (có thể là số cũ), nhưng **tin ngay `OFFLINE`** (broker báo tủ mất kết nối). Còn lại suy từ `lastHeartbeat`: <5 phút xanh, quá 5 phút đỏ (bản đồ shipper: 5–60 phút vàng, >60 phút đỏ); tủ ảo luôn online.
 3. **Không chạy 2 `mvnw` song song** (tranh `target/` và DB test `create-drop`). Luôn `clean test`.
 4. **PowerShell 5.1 làm hỏng tiếng Việt.** Không đọc/ghi file tiếng Việt bằng `Get-Content`, `Out-File`, `Set-Content`, `>`. Dùng công cụ Edit/Write hoặc `node`. Sau khi ghi, kiểm mojibake bằng `node` (lệnh trong `MAP.md`). `STATE.md` đã từng bị hỏng như vậy và **không nằm trong git** → hỏng là mất.
 5. **Topic MQTT**: uplink dùng topic chung (id nằm trong payload), downlink có `{id}` thiết bị. Paho 1.2.5 **không hiểu `mqtts://`**, phải dùng `ssl://`.

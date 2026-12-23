@@ -98,6 +98,17 @@ class MaintenanceRetainedPayloadTests {
     }
 
     @Test
+    @DisplayName("Backend vừa khởi động → gửi trạng thái bảo trì ngay, không đợi tới lần nối lại")
+    void khoiDongGuiTrangThai() {
+        datNgan(1, "OUT_OF_SERVICE");
+
+        mqttService.init();
+
+        verify(mqttService).publishRawMessage(TOPIC_NGAN, "0,1,1,0", 1, true);
+        verify(mqttService).publishRawMessage(TOPIC_TU, "0", 1, true);
+    }
+
+    @Test
     @DisplayName("Nối lại broker → gửi lại trạng thái bảo trì trong DB, chỉ cho tủ thật")
     void noiLaiBrokerGuiLaiTrangThai() {
         datNgan(1, "OUT_OF_SERVICE");

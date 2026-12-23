@@ -6,14 +6,20 @@
  * sửa 5 phút thành 3 phút ở một chỗ là hai màn hình hiển thị mâu thuẫn — admin nhìn bản đồ thấy
  * đỏ, nhìn dashboard thấy xanh, và không ai biết cái nào đúng.
  *
- * <p><b>Vì sao KHÔNG dùng `connectionStatus`:</b> backend cập nhật cột đó khi có bản tin MQTT
+ * <p><b>Vì sao KHÔNG tin `connectionStatus = ONLINE`:</b> backend cập nhật cột đó khi có bản tin MQTT
  * nhưng KHÔNG có scheduler chuyển sang OFFLINE khi tủ im lặng. Đo thật ngày 10/11: cả 10 tủ ghi
- * `ONLINE` trong khi HN_02 im 17 giờ, HN_04–10 im 3 ngày. Tin cột đó là hiển thị sai hoàn toàn.
- * Nguồn sự thật duy nhất là `lastHeartbeat`.
+ * `ONLINE` trong khi HN_02 im 17 giờ, HN_04–10 im 3 ngày. Muốn hiện Online phải có `lastHeartbeat` mới.
+ *
+ * <p><b>Chiều `OFFLINE` thì tin ngay:</b> đó là lúc broker báo tủ đã mất kết nối (Last Will, khoảng
+ * 10 giây sau khi mất điện). Ngưỡng 5 phút chỉ còn để dự phòng khi backend lỡ mất tin này.
  */
 
 /** Dưới ngưỡng này: coi là đang online. Quá ngưỡng: Offline (bỏ mức "Không rõ" ở GĐ66). */
 export const HEARTBEAT_FRESH_MS = 5 * 60 * 1000;
+
+/** Broker đã báo tủ mất kết nối. Chỉ có nghĩa với tủ thật. */
+export const isReportedOffline = (locker) =>
+  String(locker?.connectionStatus || '').toUpperCase() === 'OFFLINE';
 
 /**
  * Thời gian tương đối tiếng Việt: "vừa xong" / "12 phút trước" / "2 ngày trước".
@@ -41,8 +47,9 @@ export const formatRelativeTime = (iso) => {
  * theo hướng ngược lại (chúng không hỏng, chúng không tồn tại về mặt thiết bị). Nhánh này phải
  * đứng TRƯỚC mọi nhánh dựa trên {@code ageMs}.
  *
- * <p><b>Tủ thật</b> — GĐ66: chỉ còn 2 mức. Nhịp tim &lt; 5 phút là Online (xanh), còn lại là
- * Offline (đỏ). Bỏ mức "Không rõ" 5–60 phút để admin chỉ phải đọc xanh/đỏ/xám.
+ * <p><b>Tủ thật</b> — GĐ66: chỉ còn 2 mức. Nhịp tim &lt; 5 phút và broker không báo mất kết nối là
+ * Online (xanh), còn lại là Offline (đỏ). Bỏ mức "Không rõ" 5–60 phút để admin chỉ phải đọc
+ * xanh/đỏ/xám.
  *
  * @returns {{key: string, label: string, tone: 'emerald'|'rose', rel: string, ageMs: number|null, isVirtual: boolean}}
  *   `tone` dùng để tô màu: emerald = xanh (online), rose = đỏ (offline).
@@ -62,7 +69,7 @@ export const getLockerHealth = (locker) => {
   if (ageMs == null) {
     return { key: 'NEVER', label: 'Chưa có tín hiệu', tone: 'rose', rel, ageMs, isVirtual };
   }
-  if (ageMs > HEARTBEAT_FRESH_MS) {
+  if (ageMs > HEARTBEAT_FRESH_MS || isReportedOffline(locker)) {
     return { key: 'STALE', label: 'Offline', tone: 'rose', rel, ageMs, isVirtual };
   }
   return { key: 'ONLINE', label: 'Online', tone: 'emerald', rel, ageMs, isVirtual };

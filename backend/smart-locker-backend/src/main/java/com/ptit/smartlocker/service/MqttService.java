@@ -193,6 +193,8 @@ public class MqttService implements MqttCallbackExtended {
             mqttClient.setCallback(this);
             if (mqttClient.isConnected()) {
                 subscribeChannels();
+                // Lần nối đầu xong TRƯỚC khi gắn callback nên `connectComplete` chỉ chạy khi nối LẠI.
+                dongBoBaoTri();
             }
         } catch (Exception e) {
             log.error("Lỗi khi thiết lập MqttCallback: {}", e.getMessage(), e);
@@ -316,25 +318,9 @@ public class MqttService implements MqttCallbackExtended {
     private Locker resolveLocker(String deviceOrDbId, String sourcePath, String payload) {
         if (deviceOrDbId != null && !deviceOrDbId.isBlank()) {
             String key = deviceOrDbId.trim();
-            String mapped = deviceToDbMap().get(key);
-            if (mapped != null) {
-                Optional<Locker> byMap = lockerRepository.findById(mapped);
-                if (byMap.isPresent()) {
-                    return byMap.get();
-                }
-                log.warn("mqtt.locker.id.map trỏ tới tủ không tồn tại trong CSDL: {} -> {}", key, mapped);
-            }
-            String conventionalId = conventionalDatabaseLockerId(key);
-            if (conventionalId != null) {
-                Optional<Locker> byConvention = lockerRepository.findById(conventionalId);
-                if (byConvention.isPresent()) {
-                    return byConvention.get();
-                }
-            }
-            // Payload gửi thẳng id tủ (một số firmware làm vậy).
-            Optional<Locker> direct = lockerRepository.findById(key);
-            if (direct.isPresent()) {
-                return direct.get();
+            Locker known = findLockerByDevice(key);
+            if (known != null) {
+                return known;
             }
             log.warn("Không ánh xạ được locker_id='{}' từ topic [{}] — dùng tủ mặc định '{}' (payload: {})",
                     key, sourcePath, defaultLockerIdConfig, payload);
@@ -352,6 +338,43 @@ public class MqttService implements MqttCallbackExtended {
                     "topic=" + sourcePath + " | payload=" + payload);
         }
         return fallback;
+    }
+
+    /** Tủ ứng với id thiết bị (hoặc id tủ); {@code null} nếu là thiết bị lạ. */
+    private Locker findLockerByDevice(String key) {
+        String mapped = deviceToDbMap().get(key);
+        if (mapped != null) {
+            Optional<Locker> byMap = lockerRepository.findById(mapped);
+            if (byMap.isPresent()) {
+                return byMap.get();
+            }
+            log.warn("mqtt.locker.id.map trỏ tới tủ không tồn tại trong CSDL: {} -> {}", key, mapped);
+        }
+        String conventionalId = conventionalDatabaseLockerId(key);
+        if (conventionalId != null) {
+            Optional<Locker> byConvention = lockerRepository.findById(conventionalId);
+            if (byConvention.isPresent()) {
+                return byConvention.get();
+            }
+        }
+        // Payload gửi thẳng id tủ (một số firmware làm vậy).
+        return lockerRepository.findById(key).orElse(null);
+    }
+
+    /**
+     * Như {@link #resolveLocker} nhưng thiết bị lạ thì chỉ ghi vết và trả {@code null}, không rơi về
+     * tủ mặc định. Dùng cho bản tin trạng thái: broker là công cộng, thiết bị lạ gửi vào {@code ptit/}
+     * mà tính cho tủ mặc định thì tủ thật đang tắt hiện Online (hoặc đang chạy hiện Offline).
+     * Bản tin KHÔNG mang id nào (firmware cũ) vẫn thuộc tủ mặc định.
+     */
+    private Locker resolveKnownLocker(String deviceOrDbId, String sourcePath, String payload) {
+        boolean coId = deviceOrDbId != null && !deviceOrDbId.isBlank();
+        Locker known = coId ? findLockerByDevice(deviceOrDbId.trim()) : null;
+        if (known != null) {
+            return known;
+        }
+        Locker macDinh = resolveLocker(deviceOrDbId, sourcePath, payload); // ghi WARN + HW_MQTT_UNMAPPED
+        return coId ? null : macDinh;
     }
 
     /** Id tủ mặc định dùng cho các luồng không chỉ rõ thiết bị. */
@@ -1336,7 +1359,7 @@ public class MqttService implements MqttCallbackExtended {
     /** Heartbeat. JSON map theo {@code locker_id}; plaintext dùng tủ mặc định + WARN (KHÔNG bỏ qua). */
     private void handleLockerStatus(String topic, String rel, Payload payload, String payloadStr) {
         String deviceId = deviceIdFromTopicOrPayload(rel, payload);
-        Locker locker = resolveLocker(deviceId, rel, payloadStr);
+        Locker locker = resolveKnownLocker(deviceId, rel, payloadStr);
         if (locker == null) {
             return;
         }
@@ -1355,7 +1378,10 @@ public class MqttService implements MqttCallbackExtended {
                     payload.text(), rel, locker.getLockerId());
         }
 
-        locker.setLastHeartbeat(LocalDateTime.now());
+        // OFFLINE là Last Will do broker gửi thay tủ đã mất kết nối, không phải nhịp tim: giữ nguyên mốc cũ.
+        if (!"OFFLINE".equals(connectionStatus)) {
+            locker.setLastHeartbeat(LocalDateTime.now());
+        }
 
         // GĐ28 — KHÔNG để heartbeat ghi đè trạng thái BẢO TRÌ.
         //
@@ -1885,7 +1911,7 @@ public class MqttService implements MqttCallbackExtended {
             return;
         }
 
-        Locker locker = resolveLocker(deviceIdFromTopicOrPayload(rel, payload), rel, payloadStr);
+        Locker locker = resolveKnownLocker(deviceIdFromTopicOrPayload(rel, payload), rel, payloadStr);
         if (locker == null) {
             return;
         }
