@@ -5,6 +5,7 @@ import { getLockerStatusInfo, CUSTOMER_LEGEND } from './LockerMap';
 import { lockerApi, shipperApi } from '../services/api';
 // GĐ14 — lộ trình lái xe THẬT từ OSRM; lỗi thì fallback Haversine kèm nhãn cảnh báo.
 import { fetchDrivingRoute } from '../services/routingApi';
+import { isReportedOffline } from '../utils/lockerHealth';
 
 /** Review 2026-11 — Leaflet `bindPopup(string)` gán thẳng innerHTML: dữ liệu từ API phải escape. */
 const escapeHtml = (value) => (value == null ? '' : String(value)
@@ -109,11 +110,11 @@ const buildGreedyRoute = (start, stops) => {
 };
 
 /**
- * Trạng thái kết nối — **không** dùng `connectionStatus`.
+ * Trạng thái kết nối — **không** tin `connectionStatus = ONLINE`, chỉ tin chiều `OFFLINE`.
  *
  * <p>Lý do: backend cập nhật cột `connection_status` khi có bản tin MQTT nhưng KHÔNG có scheduler
  * chuyển sang OFFLINE khi tủ im lặng. Đo thật ngày 10/11: cả 10 tủ ghi `ONLINE`, trong khi
- * HN_02 im 17 giờ, HN_04–10 im 3 ngày. Tin cột đó là shipper đi giao vào tủ đã tắt nguồn.
+ * HN_02 im 17 giờ, HN_04–10 im 3 ngày. Tin `ONLINE` là shipper đi giao vào tủ đã tắt nguồn.
  *
  * <p>GĐ12 — có thêm loại TỦ ẢO: khai báo CSDL, không có thiết bị gửi nhịp tim nên không bao giờ
  * có `lastHeartbeat`. Nhánh này đặt TRƯỚC mọi nhánh dựa trên `ageMs`, hành vi giống hệt
@@ -132,7 +133,9 @@ const getLockerHealth = (locker) => {
     return { key: 'VIRTUAL', label: 'Online', tone: 'emerald', ageMs };
   }
   if (ageMs == null) return { key: 'NEVER', label: 'Chưa có tín hiệu', tone: 'rose', ageMs };
-  if (ageMs > HEARTBEAT_STALE_MS) return { key: 'STALE', label: 'Mất kết nối', tone: 'rose', ageMs };
+  if (ageMs > HEARTBEAT_STALE_MS || isReportedOffline(locker)) {
+    return { key: 'STALE', label: 'Mất kết nối', tone: 'rose', ageMs };
+  }
   if (ageMs > HEARTBEAT_FRESH_MS) return { key: 'UNKNOWN', label: 'Không rõ', tone: 'amber', ageMs };
   return { key: 'ONLINE', label: 'Online', tone: 'emerald', ageMs };
 };

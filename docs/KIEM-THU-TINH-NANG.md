@@ -75,7 +75,7 @@
 |---|---|---|
 | F-39 | Tải lộ trình tự động khi mở tab | `:318` |
 | F-40 | Thứ tự tủ cần giao (greedy) + khoảng cách thật (OSRM, có fallback) | `routingApi.js` |
-| F-41 | Cảnh báo tủ mất kết nối theo heartbeat (<5 / 5-60 / >60 phút) | `utils/lockerHealth.js` |
+| F-41 | Cảnh báo tủ mất kết nối: ngay khi broker báo `OFFLINE`, dự phòng theo heartbeat (<5 / 5-60 / >60 phút) | `ShipperRouteMap.jsx`, `utils/lockerHealth.js` |
 | F-42 | Nút "Tải lại" (chống race, có spinner) | `:165-200` |
 | F-43 | Chỉ đường / xem đường đi | `:954` |
 
@@ -109,7 +109,7 @@
 | F-60 | `GET /pickup/kiosk-events`, `GET /shipper/kiosk-events` (poll sự kiện) |
 | F-61 | `POST /orders/checkout` khoá bi quan chống overbooking |
 | F-62 | `GET /orders/by-phone`, `GET /orders/{id}` (che thông tin theo quyền) |
-| F-63 | `POST /shipper/deposit` chặn nạp khi tủ MAINTENANCE / heartbeat >5 phút (tủ thật) |
+| F-63 | `POST /shipper/deposit` chặn nạp khi tủ MAINTENANCE / tủ thật `OFFLINE` / heartbeat >5 phút (tủ thật) |
 | F-64 | `ReservationTimeoutService` tự nhả ngăn đặt trước quá hạn |
 | F-65 | `OverdueSchedulerService` quét đơn DEPOSITED quá hạn → OVERDUE |
 | F-66 | 401/403 đúng vai trò trên toàn bộ endpoint |

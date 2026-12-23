@@ -605,8 +605,8 @@ export default function AdminTab({ currentUser }) {
    *
    * <p><b>"X/Y tủ thật có nhịp tim &lt; 5 phút"</b> — thay hẳn chuỗi gõ cứng "100% Cảm biến kết nối
    * ổn định". Nguồn: `lockerApi.getAll()` (`isVirtual`) + `getLockerHealth` (`key === 'ONLINE'`
-   * nghĩa là `ageMs &lt;= HEARTBEAT_FRESH_MS = 5 phút`). KHÔNG đọc `connectionStatus`: DB ghi
-   * `ONLINE` cho cả 10 tủ dù có tủ im 3 ngày (MAP — bẫy #2), nên con số đó sẽ luôn là "10/10".
+   * nghĩa là `ageMs &lt;= HEARTBEAT_FRESH_MS = 5 phút` và broker không báo mất kết nối). KHÔNG đếm
+   * theo `connectionStatus = ONLINE`: DB ghi `ONLINE` cho cả 10 tủ dù có tủ im 3 ngày (MAP — bẫy #2).
    *
    * <p><b>"Tỷ lệ hoàn tất"</b> — thay hẳn "Tỷ lệ mở khóa đúng hạn: 98.5%". Con số 98.5% đó không
    * có nguồn nào trong CSDL/API (không có bảng nào ghi "lần mở khoá có đúng hạn hay không"), nên

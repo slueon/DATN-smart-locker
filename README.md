@@ -12,7 +12,8 @@ Hệ thống gồm ba phần nối với nhau:
 - **Tủ IoT** (ESP32 + màn hình TFT + đầu đọc GM65) nói chuyện với backend qua **MQTT over TLS (cổng 8883)**.
 
 Mạng lưới mẫu có **10 trạm tủ**: tủ thật duy nhất `Tu_1` ánh xạ vào `LOCKER_HN_01`, 9 tủ còn lại là tủ ảo dùng để demo
-(web hiển thị "Tủ demo — không có thiết bị"). Tủ được coi là trực tuyến khi có nhịp tim trong 5 phút gần nhất.
+(web hiển thị "Tủ demo — không có thiết bị"). Tủ thật hiện Offline ngay khi broker báo mất kết nối (khoảng 10–20 giây
+sau khi mất điện). Nếu backend lỡ mất tin này, tủ sẽ hiện Offline khi im quá 5 phút.
 
 ## 🔄 Luồng nghiệp vụ chính
 

@@ -449,6 +449,12 @@ public class ShipperService {
         //
         // Dùng lại `HEARTBEAT_FRESH_MINUTES` (:80), không tạo hằng số mới (điều cấm #3).
         if (!Boolean.TRUE.equals(order.getLocker().getIsVirtual())) {
+            // Broker đã báo tủ mất kết nối thì chặn ngay, không chờ nhịp tim quá hạn.
+            if ("OFFLINE".equalsIgnoreCase(order.getLocker().getConnectionStatus())) {
+                throw new com.ptit.smartlocker.exception.BusinessException(
+                        order.getLocker().getName() + " đang mất kết nối, không thể nạp hàng. "
+                                + "Kiểm tra nguồn điện, mạng của tủ hoặc chuyển đơn sang tủ khác.");
+            }
             LocalDateTime now = LocalDateTime.now();
             LocalDateTime hb = order.getLocker().getLastHeartbeat();
             if (hb == null || hb.isBefore(now.minusMinutes(HEARTBEAT_FRESH_MINUTES))) {
@@ -1185,6 +1191,10 @@ public class ShipperService {
         // KHÔNG. Thiết bị `Tu_1` im quá 5 phút thì shipper giao vào LOCKER_HN_01 sẽ nhận 409
         // — đúng ý user: tủ thật phải theo dõi được có đang kết nối hay không.
         if (!Boolean.TRUE.equals(targetLocker.getIsVirtual())) {
+            if ("OFFLINE".equalsIgnoreCase(targetLocker.getConnectionStatus())) {
+                throw new com.ptit.smartlocker.exception.BusinessException(
+                        targetLocker.getName() + " đang mất kết nối, vui lòng chọn tủ khác.");
+            }
             if (targetLocker.getLastHeartbeat() == null
                     || targetLocker.getLastHeartbeat().isBefore(now.minusMinutes(HEARTBEAT_FRESH_MINUTES))) {
                 throw new com.ptit.smartlocker.exception.BusinessException(

@@ -54,6 +54,13 @@ Ngoại lệ: `status` là chuỗi thuần nên **không mang `locker_id`**. Hai
 
 Ví dụ với ID `Tu_1`: `ptit/Tu_1/status`.
 
+Backend xử lý trạng thái như sau:
+
+- `ONLINE` là nhịp tim: cập nhật `last_heartbeat` và đưa tủ về `ONLINE`.
+- `OFFLINE` là tin broker gửi thay tủ đã mất kết nối: chỉ đổi `connection_status`, **không** cập nhật `last_heartbeat`. Web báo Offline ngay và backend chặn nạp hàng vào tủ.
+- Tủ đang `MAINTENANCE` thì giữ nguyên `MAINTENANCE`.
+- Bản tin `status` và `compartment/N/status` mang **ID lạ** (không ánh xạ được sang tủ nào) chỉ được ghi `HW_MQTT_UNMAPPED`, không đổi trạng thái của tủ nào. Chỉ bản tin **không mang ID** mới được gán vào tủ mặc định.
+
 ### 3.2 QR, thông tin nhận hàng và thao tác giao diện
 
 Tất cả topic dưới đây là **topic chung, không chứa `{id}`**. Locker ID nằm trong `locker_id` của payload.
@@ -120,7 +127,7 @@ Firmware subscribe các topic dưới đây theo QoS 1. Payload gửi xuống l�
 | `ptit/{id}/verified/qr_otp/failed` | `-1` | QR/OTP nhận hàng không hợp lệ; TFT hiện thông báo sai mã. Giao diện hiện tại điều hướng về màn hình nhập OTP. |
 | `ptit/{id}/locker/open` | `<index>,<mode>` ví dụ `0,deposit` hoặc `1,reclaim` | Mở ngăn. `index` bắt đầu từ 0; `mode` là `deposit` khi gửi hàng, `pickup` khi khách nhận hàng, `reclaim` khi shipper thu hồi hàng quá hạn, `emergency` khi admin mở khẩn cấp. Tủ bắt đầu theo dõi giao dịch để gửi event cảm biến. |
 | `ptit/{id}/maintenance/locker` | `1` / `0` | Bật/tắt bảo trì toàn tủ. Khi bật, tủ khóa luồng thao tác thường và hiện màn hình bảo trì. Nên publish retained để khôi phục trạng thái sau reconnect. |
-| `ptit/{id}/maintenance/compartment` | `0,<state>,1,<state>` | Trạng thái bảo trì của **cả hai ngăn**; state `1` là bảo trì, `0` là hoạt động. Publish retained. Broker chỉ giữ bản tin cuối của mỗi topic nên phải gửi đủ hai ngăn. Firmware vẫn nhận dạng cũ một ngăn `<index>,<state>`, nhưng không dùng dạng này với retained. |
+| `ptit/{id}/maintenance/compartment` | `0,<state>,1,<state>` | Trạng thái bảo trì của **cả hai ngăn**; state `1` là bảo trì, `0` là hoạt động. Publish retained. Broker chỉ giữ bản tin cuối của mỗi topic nên phải gửi đủ hai ngăn. Firmware vẫn nhận dạng cũ một ngăn `<index>,<state>`, nhưng không dùng dạng này với retained. Backend gửi lại cả hai topic bảo trì mỗi khi khởi động hoặc nối lại broker. |
 | `ptit/{id}/state/compartment/N` | `{"locker_id":"Tu_1","has_item":1,"door_closed":1,"weight":120.5}` | **Ảnh chụp trạng thái ngăn do backend phát (retained)** để dashboard/MQTTX đọc — dùng cho giám sát, **không phải hợp đồng uplink**. Firmware không publish lên topic này và không cần subscribe. Trước GĐ50 backend phát nhầm lên `ptit/compartment/N/status` (topic uplink của tủ) nên tự nghe lại chính mình ⇒ cân giả 850 g và nhịp tim giả sau mỗi lần restart. |
 
 > **GĐ50 — vì sao không được phát trạng thái ngăn lên `ptit/compartment/N/status`:** đó là topic
