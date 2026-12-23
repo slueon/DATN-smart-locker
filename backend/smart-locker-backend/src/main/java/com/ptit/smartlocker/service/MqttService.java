@@ -386,6 +386,7 @@ public class MqttService implements MqttCallbackExtended {
         log.info("Kết nối MQTT hoàn tất (reconnect={}) tới {}", reconnect, serverURI);
         subscribeChannels();
         publishBackendOnlineStatus();
+        dongBoBaoTri();
     }
 
     @Override
@@ -814,6 +815,49 @@ public class MqttService implements MqttCallbackExtended {
     public void publishTrangThaiGiuNgan(String lockerId, int compIndex, boolean dangGiu) {
         publishRawMessage(topic(deviceIdOf(lockerId), "reserved", "compartment"),
                 (compIndex - 1) + "," + (dangGiu ? "1" : "0"), 1);
+    }
+
+    /**
+     * Phát {@code {base}/{dev}/maintenance/compartment} = {@code 0,<1|0>,1,<1|0>}, {@code retain=true}.
+     *
+     * <p>Broker chỉ giữ MỘT bản tin retained cho mỗi topic nên payload phải mang đủ mọi ngăn. Trước
+     * đây chỉ gửi ngăn vừa đổi: khoá cả hai ngăn rồi tủ mất điện thì ngăn khoá trước tự mở lại.
+     * Chỉ số trừ 1 vì DB 1-based, firmware 0-based.
+     */
+    public void publishBaoTriNgan(String lockerId, List<Compartment> cacNgan) {
+        String payload = cacNgan.stream()
+                .sorted(Comparator.comparing(Compartment::getCompIndex))
+                .map(c -> (c.getCompIndex() - 1) + ","
+                        + ("OUT_OF_SERVICE".equalsIgnoreCase(c.getStatus()) ? "1" : "0"))
+                .collect(Collectors.joining(","));
+        if (payload.isEmpty()) {
+            return; // payload rỗng + retain = lệnh XOÁ retained
+        }
+        publishRawMessage(topic(deviceIdOf(lockerId), "maintenance", "compartment"), payload, 1, true);
+    }
+
+    /** Phát {@code {base}/{dev}/maintenance/locker} = {@code 1|0}, {@code retain=true}. */
+    public void publishBaoTriTu(String lockerId, boolean baoTri) {
+        publishRawMessage(topic(deviceIdOf(lockerId), "maintenance", "locker"), baoTri ? "1" : "0", 1, true);
+    }
+
+    /**
+     * Gửi lại trạng thái bảo trì trong DB mỗi khi nối được broker: bù bản tin đã mất lúc mất kết nối
+     * và thay bản tin retained dạng cũ (một ngăn). Chỉ tủ thật; tủ ảo không có thiết bị nào nghe.
+     */
+    private void dongBoBaoTri() {
+        try {
+            for (Locker locker : lockerRepository.findAll()) {
+                if (Boolean.TRUE.equals(locker.getIsVirtual())) {
+                    continue;
+                }
+                String lockerId = locker.getLockerId();
+                publishBaoTriTu(lockerId, "MAINTENANCE".equalsIgnoreCase(locker.getConnectionStatus()));
+                publishBaoTriNgan(lockerId, compartmentRepository.findByLocker_LockerId(lockerId));
+            }
+        } catch (Exception e) {
+            log.error("Không gửi lại được trạng thái bảo trì khi nối broker: {}", e.getMessage());
+        }
     }
 
     /** Phát kết quả xác minh xuống đúng thiết bị; kèm bản phẳng cũ nếu bật legacy. */
