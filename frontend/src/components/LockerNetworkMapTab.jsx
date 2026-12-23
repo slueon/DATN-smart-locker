@@ -513,7 +513,7 @@ export default function LockerNetworkMapTab({ currentUser, onNavigateToPickup, o
     setUnlockMsg(null);
     try {
       await lockerApi.forceUnlock(detail.locker.lockerId, unlockTarget);
-      setUnlockMsg({ type: 'success', text: `Đã mở khẩn cấp ngăn #${unlockTarget}.` });
+      setUnlockMsg({ type: 'success', text: `Đã gửi lệnh mở khẩn cấp ngăn #${unlockTarget}.` });
       // Đọc lại ngăn để UI phản ánh trạng thái mới thay vì đoán.
       const res = await lockerApi.getCompartments(detail.locker.lockerId);
       setDetail((prev) => prev && prev.locker.lockerId === detail.locker.lockerId
